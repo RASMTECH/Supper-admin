@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html>
 <head>
 
@@ -26,7 +26,7 @@
       display:flex;
       align-items:center;
       justify-content:center;
-      height:100vh;
+      height:200vh;
     }
 
     .loginBox{
@@ -299,6 +299,9 @@ body{
   .card:nth-child(4){
     background:linear-gradient(135deg,#667eea,#764ba2);
   }
+#viewLabel{
+  color:#16a34a;
+}
 </style>
 
 </head>
@@ -322,11 +325,36 @@ body{
 
 <!-- ================= APP ================= -->
 <div id="app">
+<div class="topbar">
 
-  <div class="topbar">
-    <h1>RASM 360 SUPER ADMIN</h1>
-    <p>Live SaaS Dashboard</p>
+  <div style="
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:10px;
+  ">
+
+    <div>
+      <h1>RASM 360 SUPER ADMIN</h1>
+      <p>Live SaaS Dashboard</p>
+    </div>
+
+    <button onclick="logoutAdmin()" style="
+      background:#dc2626;
+      color:white;
+      padding:12px 18px;
+      border:none;
+      border-radius:10px;
+      cursor:pointer;
+      font-weight:bold;
+    ">
+      🚪 Logout
+    </button>
+
   </div>
+
+</div>
 
 
 <div class="cards">
@@ -350,6 +378,19 @@ body{
     <p>Revenue</p>
   </div>
 </div>
+
+<button onclick="bulkDeleteSchools()" style="
+  background:#dc2626;
+  color:white;
+  padding:10px 14px;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+  margin-bottom:15px;
+">
+  🗑️ Delete Selected Schools
+</button>
+
 <button onclick="toggleDeletedView()" style="
   background:#111827;
   color:white;
@@ -360,7 +401,91 @@ body{
 ">
   🗑️ View Deleted Schools
 </button>
+<div style="
+  display:flex;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-bottom:15px;
+">
 
+  <button onclick="bulkDeleteSchools()" style="
+    background:#dc2626;
+    color:white;
+    padding:10px 14px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+    🗑️ Delete Selected
+  </button>
+
+  <button onclick="bulkRestoreSchools()" style="
+    background:#16a34a;
+    color:white;
+    padding:10px 14px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+    ♻️ Restore Selected
+  </button>
+
+  <button onclick="bulkLockSchools()" style="
+    background:#7f1d1d;
+    color:white;
+    padding:10px 14px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+    🔒 Lock Selected
+  </button>
+
+  <button onclick="bulkUnlockSchools()" style="
+    background:#2563eb;
+    color:white;
+    padding:10px 14px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+    🔓 Unlock Selected
+  </button>
+
+  <button onclick="bulkActivateSchools()" style="
+    background:#7c3aed;
+    color:white;
+    padding:10px 14px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+    ✅ Activate Selected
+  </button>
+
+  <button onclick="bulkExtendSchools()" style="
+    background:#f59e0b;
+    color:white;
+    padding:10px 14px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+    ⏳ Extend Selected
+  </button>
+
+  <button onclick="permanentlyDeleteSchools()" style="
+    background:black;
+    color:white;
+    padding:10px 14px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+    ☠️ Permanent Delete
+  </button>
+
+</div>
 <!-- SEARCH BAR -->
 <div style="
   margin-bottom:15px;
@@ -387,21 +512,26 @@ body{
 
 </div>
   <table>
-    <thead>
-      <tr>
-        <th>School</th>
-        <th>Plan</th>
-        <th>Status</th>
-        <th>Amount</th>
-        <th>Expiry</th>
-        <th>Actions</th>
-      </tr>
-    </thead>
+ <thead>
+  <tr>
+    <th>
+      <input type="checkbox" id="selectAllSchools" onclick="toggleSelectAll(this)">
+    </th>
+    <th>School</th>
+    <th>Plan</th>
+    <th>Status</th>
+    <th>Amount</th>
+    <th>Expiry</th>
+    <th>Actions</th>
+  </tr>
+</thead>
     <tbody id="schoolsTable"></tbody>
   </table>
 
 </div>
-<h3 id="viewLabel">Active Schools</h3>
+<h3 id="viewLabel" style="color:#16a34a;">
+  Active Schools
+</h3>
 <script>
   // =========================================
   // FIREBASE CONFIG
@@ -836,70 +966,78 @@ function loadSchools() {
 
       const tr = document.createElement("tr");
 
-      tr.innerHTML = `
-        <td>
-          <div><b>${school.name || id}</b></div>
-          <small>${school.email || ""}</small>
-        </td>
+  tr.innerHTML = `
+  <td>
+    ${
+      school.deleted !== true
+      ? `<input type="checkbox" class="schoolCheckbox" value="${id}">`
+      : ""
+    }
+  </td>
 
-        <td>${school.plan || "-"}</td>
+  <td>
+    <div><b>${school.name || id}</b></div>
+    <small>${school.email || ""}</small>
+  </td>
 
-        <td>
-          <span class="${statusClass}">
-            ${statusLabel}
-          </span>
-        </td>
+  <td>${school.plan || "-"}</td>
 
-        <td>
-          KES ${Number(school.amountPaid || 0).toLocaleString()}
-        </td>
+  <td>
+    <span class="${statusClass}">
+      ${statusLabel}
+    </span>
+  </td>
 
-        <td>${expiry}</td>
+  <td>
+    KES ${Number(school.amountPaid || 0).toLocaleString()}
+  </td>
 
-        <td>
+  <td>${expiry}</td>
 
-          <div class="dropdown">
+  <td>
 
-            <button class="dropdownBtn" onclick="toggleDropdown(this)">
-              Actions ▼
-            </button>
+    <div class="dropdown">
 
-            <div class="dropdown-content">
+      <button class="dropdownBtn" onclick="toggleDropdown(this)">
+        Actions ▼
+      </button>
 
-              ${school.deleted === true ? `
-                <button style="background:#16a34a;color:white;"
-                  onclick="restoreSchool('${id}')">
-                  ♻️ Restore School
-                </button>
-              ` : `
-                <button class="lockBtn" onclick="lockSchool('${id}')">
-                  🔒 Lock School
-                </button>
+      <div class="dropdown-content">
 
-                <button class="unlockBtn" onclick="unlockSchool('${id}')">
-                  🔓 Unlock School
-                </button>
+        ${school.deleted === true ? `
+          <button style="background:#16a34a;color:white;"
+            onclick="restoreSchool('${id}')">
+            ♻️ Restore School
+          </button>
+        ` : `
+          <button class="lockBtn" onclick="lockSchool('${id}')">
+            🔒 Lock School
+          </button>
 
-                <button class="extendBtn" onclick="extendSubscription('${id}')">
-                  ⏳ Extend Subscription
-                </button>
+          <button class="unlockBtn" onclick="unlockSchool('${id}')">
+            🔓 Unlock School
+          </button>
 
-                <button class="activateBtn" onclick="activateSchool('${id}')">
-                  ✅ Activate School
-                </button>
+          <button class="extendBtn" onclick="extendSubscription('${id}')">
+            ⏳ Extend Subscription
+          </button>
 
-                <button style="background:#dc2626;color:white;"
-                  onclick="deleteSchool('${id}')">
-                  🗑️ Delete School
-                </button>
-              `}
+          <button class="activateBtn" onclick="activateSchool('${id}')">
+            ✅ Activate School
+          </button>
 
-            </div>
+          <button style="background:#dc2626;color:white;"
+            onclick="deleteSchool('${id}')">
+            🗑️ Delete School
+          </button>
+        `}
 
-          </div>
+      </div>
 
-        </td>
-      `;
+    </div>
+
+  </td>
+`;
 
       table.appendChild(tr);
 
@@ -1298,6 +1436,555 @@ window.filterSchools = function () {
   });
 
 };
+// =========================================
+// LOGOUT
+// =========================================
 
+window.logoutAdmin = async function () {
+
+  const confirm =
+    await Swal.fire({
+
+      title: "Logout?",
+      text: "You will be signed out.",
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Logout",
+      confirmButtonColor: "#dc2626",
+      position: "bottom"
+
+    });
+
+  if (!confirm.isConfirmed) return;
+
+  try {
+
+    await auth.signOut();
+
+    document.getElementById("app").style.display = "none";
+
+    document.getElementById("loginPage").style.display = "flex";
+
+    Swal.fire({
+
+      icon: "success",
+      title: "Logged Out",
+      timer: 1200,
+      showConfirmButton: false,
+      position: "bottom"
+
+    });
+
+  } catch (err) {
+
+    Swal.fire({
+
+      icon: "error",
+      title: "Logout Failed",
+      text: err.message,
+      position: "bottom"
+
+    });
+
+  }
+
+};
+
+
+// =========================================
+// SELECT ALL
+// =========================================
+
+window.toggleSelectAll = function(source){
+
+  const checkboxes =
+    document.querySelectorAll(".schoolCheckbox");
+
+  checkboxes.forEach(cb => {
+    cb.checked = source.checked;
+  });
+
+};
+
+// =========================================
+// BULK DELETE
+// =========================================
+
+window.bulkDeleteSchools = async function(){
+
+  const selected =
+    Array.from(
+      document.querySelectorAll(".schoolCheckbox:checked")
+    ).map(cb => cb.value);
+
+  if(selected.length === 0){
+
+    return Swal.fire({
+      icon:"warning",
+      title:"No Schools Selected"
+    });
+
+  }
+
+  const confirm =
+    await Swal.fire({
+
+      title:`Delete ${selected.length} Schools?`,
+      text:"Selected schools will be moved to Trash.",
+      icon:"warning",
+      showCancelButton:true,
+      confirmButtonColor:"#dc2626",
+      confirmButtonText:"Delete Selected"
+
+    });
+
+  if(!confirm.isConfirmed) return;
+
+  try{
+
+    Swal.fire({
+      title:"Deleting...",
+      allowOutsideClick:false,
+      didOpen:()=>Swal.showLoading()
+    });
+
+    const updates = {};
+
+    selected.forEach(id => {
+
+      updates[`schools/${id}/deleted`] = true;
+      updates[`schools/${id}/deletedAt`] = Date.now();
+      updates[`schools/${id}/deletedBy`] =
+        auth.currentUser?.uid || "unknown";
+
+    });
+
+    await db.ref().update(updates);
+
+    // LOG ACTIONS
+    selected.forEach(id => {
+      logAction("BULK_DELETE_SCHOOL", id);
+    });
+
+    Swal.fire({
+      icon:"success",
+      title:`${selected.length} Schools Deleted`
+    });
+
+  } catch(err){
+
+    Swal.fire({
+      icon:"error",
+      title:"Bulk Delete Failed",
+      text:err.message
+    });
+
+  }
+
+};
+
+// =========================================
+// GET SELECTED SCHOOLS
+// =========================================
+
+function getSelectedSchools(){
+
+  return Array.from(
+    document.querySelectorAll(".schoolCheckbox:checked")
+  ).map(cb => cb.value);
+
+}
+
+// =========================================
+// BULK RESTORE
+// =========================================
+
+window.bulkRestoreSchools = async function(){
+
+  const selected = getSelectedSchools();
+
+  if(selected.length === 0){
+    return Swal.fire("Select schools first");
+  }
+
+  try{
+
+    const updates = {};
+
+    selected.forEach(id => {
+
+      updates[`schools/${id}/deleted`] = false;
+      updates[`schools/${id}/deletedAt`] = null;
+
+      logAction("BULK_RESTORE", id);
+
+    });
+
+    await db.ref().update(updates);
+
+    Swal.fire({
+      icon:"success",
+      title:"Schools Restored"
+    });
+
+  }catch(err){
+
+    Swal.fire({
+      icon:"error",
+      title:err.message
+    });
+
+  }
+
+};
+
+// =========================================
+// BULK LOCK
+// =========================================
+
+window.bulkLockSchools = async function(){
+
+  const selected = getSelectedSchools();
+
+  if(selected.length === 0){
+    return Swal.fire("Select schools first");
+  }
+
+  try{
+
+    const updates = {};
+
+    selected.forEach(id => {
+
+      updates[`schools/${id}/locked`] = true;
+
+      logAction("BULK_LOCK", id);
+
+    });
+
+    await db.ref().update(updates);
+
+    Swal.fire({
+      icon:"success",
+      title:"Schools Locked"
+    });
+
+  }catch(err){
+
+    Swal.fire({
+      icon:"error",
+      title:err.message
+    });
+
+  }
+
+};
+
+// =========================================
+// BULK UNLOCK
+// =========================================
+
+window.bulkUnlockSchools = async function(){
+
+  const selected = getSelectedSchools();
+
+  if(selected.length === 0){
+    return Swal.fire("Select schools first");
+  }
+
+  try{
+
+    const updates = {};
+
+    selected.forEach(id => {
+
+      updates[`schools/${id}/locked`] = false;
+
+      logAction("BULK_UNLOCK", id);
+
+    });
+
+    await db.ref().update(updates);
+
+    Swal.fire({
+      icon:"success",
+      title:"Schools Unlocked"
+    });
+
+  }catch(err){
+
+    Swal.fire({
+      icon:"error",
+      title:err.message
+    });
+
+  }
+
+};
+
+// =========================================
+// BULK ACTIVATE
+// =========================================
+
+window.bulkActivateSchools = async function(){
+
+  const selected = getSelectedSchools();
+
+  if(selected.length === 0){
+    return Swal.fire("Select schools first");
+  }
+
+  try{
+
+    const updates = {};
+
+    selected.forEach(id => {
+
+      updates[`schools/${id}/subscriptionStatus`] = "active";
+      updates[`schools/${id}/locked`] = false;
+      updates[`schools/${id}/active`] = true;
+      updates[`schools/${id}/subscriptionStartedAt`] = Date.now();
+      updates[`schools/${id}/subscriptionEndsAt`] =
+        Date.now() + (30*24*60*60*1000);
+
+      logAction("BULK_ACTIVATE", id);
+
+    });
+
+    await db.ref().update(updates);
+
+    Swal.fire({
+      icon:"success",
+      title:"Schools Activated"
+    });
+
+  }catch(err){
+
+    Swal.fire({
+      icon:"error",
+      title:err.message
+    });
+
+  }
+
+};
+
+// =========================================
+// BULK EXTEND
+// =========================================
+
+window.bulkExtendSchools = async function(){
+
+  const selected = getSelectedSchools();
+
+  if(selected.length === 0){
+    return Swal.fire("Select schools first");
+  }
+
+  const result = await Swal.fire({
+    title:"Extend Subscription",
+    input:"number",
+    inputPlaceholder:"Enter days",
+    confirmButtonText:"Extend"
+  });
+
+  if(!result.value) return;
+
+  const days = Number(result.value);
+
+  try{
+
+    for(const id of selected){
+
+      const snap =
+        await db.ref(`schools/${id}`).get();
+
+      if(!snap.exists()) continue;
+
+      const school = snap.val();
+
+      const current =
+        school.subscriptionEndsAt > 0
+        ? school.subscriptionEndsAt
+        : Date.now();
+
+      const newExpiry =
+        current + (days*24*60*60*1000);
+
+      await db.ref(`schools/${id}`).update({
+
+        subscriptionStatus:"active",
+        locked:false,
+        subscriptionEndsAt:newExpiry,
+        lastUpdated:Date.now()
+
+      });
+
+      logAction("BULK_EXTEND", id);
+
+    }
+
+    Swal.fire({
+      icon:"success",
+      title:"Subscriptions Extended"
+    });
+
+  }catch(err){
+
+    Swal.fire({
+      icon:"error",
+      title:err.message
+    });
+
+  }
+
+};
+
+// =========================================
+// PERMANENT DELETE
+// =========================================
+
+window.permanentlyDeleteSchools = async function(){
+
+  const selected = getSelectedSchools();
+
+  if(selected.length === 0){
+    return Swal.fire("Select schools first");
+  }
+
+  const confirm = await Swal.fire({
+
+    title:"PERMANENT DELETE?",
+    text:"This cannot be undone.",
+    icon:"warning",
+    showCancelButton:true,
+    confirmButtonColor:"#dc2626",
+    confirmButtonText:"DELETE FOREVER"
+
+  });
+
+  if(!confirm.isConfirmed) return;
+
+  try{
+
+    for(const id of selected){
+
+      await db.ref(`schools/${id}`).remove();
+
+      logAction("PERMANENT_DELETE", id);
+
+    }
+
+    Swal.fire({
+      icon:"success",
+      title:"Schools Deleted Forever"
+    });
+
+  }catch(err){
+
+    Swal.fire({
+      icon:"error",
+      title:err.message
+    });
+
+  }
+
+};
+
+
+window.resetPassword = async function () {
+
+  const email = document.getElementById("adminEmail").value.trim();
+
+  if (!email) {
+    return Swal.fire("Error", "Enter your email first", "error");
+  }
+
+  try {
+
+    const choice = await Swal.fire({
+      title: "Reset Password",
+      text: "How do you want to receive reset code?",
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "📧 Email",
+      cancelButtonText: "📱 Phone"
+    });
+
+    // =========================
+    // EMAIL RESET (FIREBASE)
+    // =========================
+    if (choice.isConfirmed) {
+
+      await auth.sendPasswordResetEmail(email);
+
+      Swal.fire(
+        "Sent!",
+        "Password reset link sent to email",
+        "success"
+      );
+
+      return;
+    }
+
+    // =========================
+    // PHONE RESET (CUSTOM FLOW)
+    // =========================
+    const phoneResult = await Swal.fire({
+      title: "Enter Phone Number",
+      input: "text",
+      inputPlaceholder: "+2547XXXXXXXX",
+      showCancelButton: true
+    });
+
+    if (!phoneResult.value) return;
+
+    const phone = phoneResult.value.trim();
+
+    await sendPhoneResetCode(phone);
+
+  } catch (err) {
+    Swal.fire("Error", err.message, "error");
+  }
+};
+
+
+let confirmationResultGlobal = null;
+
+// STEP 1: SEND OTP
+async function sendPhoneResetCode(phone) {
+
+  try {
+
+    const appVerifier = new firebase.auth.RecaptchaVerifier('loginPage', {
+      size: 'invisible'
+    });
+
+    confirmationResultGlobal =
+      await auth.signInWithPhoneNumber(phone, appVerifier);
+
+    const code = await Swal.fire({
+      title: "Enter OTP Code",
+      input: "text",
+      inputPlaceholder: "6-digit code",
+      showCancelButton: true
+    });
+
+    if (!code.value) return;
+
+    await confirmationResultGlobal.confirm(code.value);
+
+    Swal.fire(
+      "Verified",
+      "Phone verified successfully. You can now reset password manually or login.",
+      "success"
+    );
+
+  } catch (err) {
+
+    Swal.fire("Error", err.message, "error");
+
+  }
+}
 </script>
 </script>
