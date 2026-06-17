@@ -247,10 +247,9 @@ body{
 .dropdown-content.show{
   display:block;
 }
- html{
-  visibility:hidden;
+html{
+  visibility:visible;
 }
-
 
   .cards{
     display:grid;
@@ -532,378 +531,359 @@ body{
 <h3 id="viewLabel" style="color:#16a34a;">
   Active Schools
 </h3>
+
+
+<div id="activationRequestsBox"></div>
 <script>
   // =========================================
   // FIREBASE CONFIG
   // =========================================
 
-  const firebaseConfig = {
-
-    apiKey:
-      "AIzaSyBgYEyV7iTEJYn7BbONTTGS2vpuhN1HepM",
-
-    authDomain:
-      "wape-302f5.firebaseapp.com",
-
-    databaseURL:
-      "https://wape-302f5-default-rtdb.firebaseio.com",
-
-    projectId:
-      "wape-302f5",
-
-    storageBucket:
-      "wape-302f5.firebasestorage.app",
-
-    messagingSenderId:
-      "769934501138",
-
-    appId:
-      "1:769934501138:web:d2fcde2dccd561e4f1ffcb"
-  };
-
+const firebaseConfig = {
+  apiKey: "AIzaSyAzX_bte5pMfNi-gNI5zvUwqcyTyqFwJ-E",
+  authDomain: "nyota254-2739d.firebaseapp.com",
+  databaseURL: "https://nyota254-2739d-default-rtdb.firebaseio.com",
+  projectId: "nyota254-2739d",
+  storageBucket: "nyota254-2739d.firebasestorage.app",
+  messagingSenderId: "399728736071",
+  appId: "1:399728736071:web:86cf48a07ae5f57b133e62",
+  measurementId: "G-Q6WG98R487"
+};
   firebase.initializeApp(firebaseConfig);
 
-  // =========================================
-  // FIREBASE SERVICES
-  // =========================================
-const db = firebase.database();
+// =========================================
+// FIREBASE SERVICES
+// =========================================
 
+const db = firebase.database();
 const auth = firebase.auth();
 
-// =========================================
-// DISABLE PERSISTENT LOGIN
-// =========================================
-
+// Disable persistent login
 auth.setPersistence(
   firebase.auth.Auth.Persistence.NONE
 );
-  // =========================================
-  // LOGIN
-  // =========================================
 
-window.adminLogin =
-async function () {
+// =========================================
+// APP STATE FLAGS
+// =========================================
 
-   const email =
-  document
-  .getElementById("adminEmail")
-  .value
-  .trim();
+window.__schoolsLoaded = false;
+window.__adminNotifListenerAttached = false;
 
-const password =
-  document
-  .getElementById("adminPassword")
-  .value
-  .trim();
-    if (
-      !email ||
-      !password
-    ) {
+// =========================================
+// LOGIN
+// =========================================
 
-      return Swal.fire(
-        "Error",
-        "Fill all fields",
-        "error"
+window.adminLogin = async function () {
+
+  const email =
+    document.getElementById("adminEmail")
+      ?.value
+      ?.trim();
+
+  const password =
+    document.getElementById("adminPassword")
+      ?.value
+      ?.trim();
+
+  if (!email || !password) {
+
+    return Swal.fire({
+      icon: "error",
+      title: "Missing Information",
+      text: "Enter email and password"
+    });
+
+  }
+
+  try {
+
+    Swal.fire({
+      title: "Logging in...",
+      allowOutsideClick: false,
+      didOpen: () => Swal.showLoading()
+    });
+
+    const cred =
+      await auth.signInWithEmailAndPassword(
+        email,
+        password
       );
-    }
 
-    try {
-
-      Swal.fire({
-
-        title:
-          "Logging in...",
-
-        allowOutsideClick:
-          false,
-
-        didOpen: () =>
-          Swal.showLoading()
-
-      });
-
-      // =====================================
-      // LOGIN USER
-      // =====================================
-
-      const cred =
-        await auth
-        .signInWithEmailAndPassword(
-          email,
-          password
-        );
-
-      // =====================================
-      // GET USER DATA
-      // =====================================
-
-      let snap =
-        await db
-        .ref(
-          "users/" +
-          cred.user.uid
-        )
+    let snap =
+      await db
+        .ref(`users/${cred.user.uid}`)
         .get();
 
-      // =====================================
-      // AUTO CREATE SUPERADMIN
-      // =====================================
+    // =====================================
+    // AUTO CREATE FIRST SUPERADMIN
+    // =====================================
 
-      if (
-        !snap.exists()
-      ) {
+    if (!snap.exists()) {
 
-        await db
-        .ref(
-          "users/" +
-          cred.user.uid
-        )
+      await db
+        .ref(`users/${cred.user.uid}`)
         .set({
-
-          email:
-            email,
-
-          role:
-            "superadmin",
-
-          createdAt:
-            Date.now()
-
+          email,
+          role: "superadmin",
+          createdAt: Date.now()
         });
 
-        snap =
-          await db
-          .ref(
-            "users/" +
-            cred.user.uid
-          )
+      snap =
+        await db
+          .ref(`users/${cred.user.uid}`)
           .get();
-      }
+    }
 
-      // =====================================
-      // ROLE CHECK
-      // =====================================
+    if (
+      !snap.exists() ||
+      snap.val()?.role !== "superadmin"
+    ) {
 
-      if (
+      await auth.signOut();
 
-        snap.val().role !==
-        "superadmin"
-
-      ) {
-
-        await auth.signOut();
-
-        throw new Error(
-          "Access denied"
-        );
-      }
-
-      // =====================================
-      // OPEN DASHBOARD
-      // =====================================
-
-      if (
-        document.getElementById(
-          "loginPage"
-        )
-      ) {
-
-        document
-        .getElementById(
-          "loginPage"
-        )
-        .style.display =
-          "none";
-      }
-
-      if (
-        document.getElementById(
-          "app"
-        )
-      ) {
-
-        document
-        .getElementById(
-          "app"
-        )
-        .style.display =
-          "block";
-      }
-
-      // =====================================
-      // SUCCESS
-      // =====================================
-
-      Swal.fire({
-
-        icon:
-          "success",
-
-        title:
-          "Welcome Super Admin",
-
-        timer:
-          1200,
-
-        showConfirmButton:
-          false
-
-      });
-
-      // =====================================
-      // LOAD DATA
-      // =====================================
-
-      loadSchools();
-
-    } catch (err) {
-
-      console.error(err);
-
-      Swal.fire(
-        "Login Failed",
-        err.message,
-        "error"
+      throw new Error(
+        "Only Super Admin can access this panel."
       );
     }
 
-  };
+    Swal.fire({
+      icon: "success",
+      title: "Welcome Super Admin",
+      timer: 1200,
+      showConfirmButton: false
+    });
+
+    // DO NOT CALL loadSchools() HERE
+    // Auth listener will handle everything
+
+  } catch (err) {
+
+    console.error("LOGIN ERROR:", err);
+
+    Swal.fire({
+      icon: "error",
+      title: "Login Failed",
+      text: err.message
+    });
+
+  }
+
+};
 
 // =========================================
-// HIDE PAGE UNTIL AUTH CHECK COMPLETES
+// SHOW LOGIN BY DEFAULT
 // =========================================
 
-document.documentElement.style.visibility = "hidden";
+window.addEventListener("load", () => {
+
+  const login =
+    document.getElementById("loginPage");
+
+  const app =
+    document.getElementById("app");
+
+  if (login) {
+    login.style.display = "flex";
+  }
+
+  if (app) {
+    app.style.display = "none";
+  }
+
+});
 
 // =========================================
-// AUTH STATE
+// AUTH STATE LISTENER
 // =========================================
 
 auth.onAuthStateChanged(async (user) => {
 
   try {
 
-    // =============================
-    // NOT LOGGED IN
-    // =============================
+    const loginPage =
+      document.getElementById("loginPage");
+
+    const app =
+      document.getElementById("app");
+
+    // =====================================
+    // NO USER
+    // =====================================
 
     if (!user) {
 
-      document.getElementById("loginPage").style.display = "flex";
+      if (loginPage)
+        loginPage.style.display = "flex";
 
-      document.getElementById("app").style.display = "none";
+      if (app)
+        app.style.display = "none";
 
-      document.documentElement.style.visibility = "visible";
+      window.__schoolsLoaded = false;
+      window.__adminNotifListenerAttached = false;
 
       return;
     }
 
-    // =============================
-    // GET USER ROLE
-    // =============================
+    // =====================================
+    // VERIFY ROLE
+    // =====================================
 
-    const snap = await db
-      .ref("users/" + user.uid)
-      .get();
-
-    // =============================
-    // INVALID USER
-    // =============================
+    const snap =
+      await db
+        .ref(`users/${user.uid}`)
+        .get();
 
     if (
       !snap.exists() ||
-      snap.val().role !== "superadmin"
+      snap.val()?.role !== "superadmin"
     ) {
 
       await auth.signOut();
 
-      document.getElementById("loginPage").style.display = "flex";
+      if (loginPage)
+        loginPage.style.display = "flex";
 
-      document.getElementById("app").style.display = "none";
-
-      document.documentElement.style.visibility = "visible";
+      if (app)
+        app.style.display = "none";
 
       return;
     }
 
-    // =============================
+    // =====================================
     // SHOW APP
-    // =============================
+    // =====================================
 
-    document.getElementById("loginPage").style.display = "none";
+    if (loginPage)
+      loginPage.style.display = "none";
 
-    document.getElementById("app").style.display = "block";
+    if (app)
+      app.style.display = "block";
 
-    document.documentElement.style.visibility = "visible";
+    // =====================================
+    // LOAD SCHOOLS ONCE
+    // =====================================
 
-    loadSchools();
+    if (!window.__schoolsLoaded) {
+
+      window.__schoolsLoaded = true;
+
+      loadSchools();
+
+      console.log(
+        "✅ Schools listener attached"
+      );
+    }
+
+    // =====================================
+    // ATTACH ACTIVATION LISTENER ONCE
+    // =====================================
+
+    if (
+      !window.__adminNotifListenerAttached
+    ) {
+
+      window.__adminNotifListenerAttached = true;
+
+      listenForActivationRequests();
+
+      console.log(
+        "✅ Notifications listener attached"
+      );
+    }
 
   } catch (err) {
 
-    console.error(err);
+    console.error(
+      "AUTH STATE ERROR:",
+      err
+    );
 
-    document.getElementById("loginPage").style.display = "flex";
+    const loginPage =
+      document.getElementById("loginPage");
 
-    document.getElementById("app").style.display = "none";
+    const app =
+      document.getElementById("app");
 
-    document.documentElement.style.visibility = "visible";
+    if (loginPage)
+      loginPage.style.display = "flex";
+
+    if (app)
+      app.style.display = "none";
+
   }
 
 });
-  // =========================================
-  // LIVE LOAD SCHOOLS
-  // =========================================
 
-let viewMode = "active"; // "active" | "deleted"
+// =========================================
+// LOGOUT
+// =========================================
+
+window.logoutAdmin = async function () {
+
+  try {
+
+    await auth.signOut();
+
+    window.__schoolsLoaded = false;
+    window.__adminNotifListenerAttached = false;
+
+    Swal.fire({
+      icon: "success",
+      title: "Logged Out",
+      timer: 1200,
+      showConfirmButton: false
+    });
+
+  } catch (err) {
+
+    Swal.fire({
+      icon: "error",
+      title: "Logout Failed",
+      text: err.message
+    });
+
+  }
+
+};
+// =========================================
+// ULTRA FAST LOAD SCHOOLS
+// =========================================
+
+let viewMode = "active";
+let schoolsListener = null;
 
 function loadSchools() {
 
   const table = document.getElementById("schoolsTable");
 
-  db.ref("schools").on("value", (snap) => {
+  if (schoolsListener) {
+    db.ref("schools").off("value", schoolsListener);
+  }
 
-    table.innerHTML = "";
+  schoolsListener = function (snap) {
 
     const schools = snap.val() || {};
-
-    console.log("TOTAL SCHOOLS DATA:", schools);
 
     let total = 0;
     let paid = 0;
     let expired = 0;
     let revenue = 0;
 
+    let html = "";
 
-    // =====================================
-    // EMPTY CHECK
-    // =====================================
+    const schoolEntries =
+      Object.entries(schools).reverse();
 
-    if (Object.keys(schools).length === 0) {
+    for (const [id, school] of schoolEntries) {
 
-      document.getElementById("totalSchools").innerText = 0;
-      document.getElementById("paidSchools").innerText = 0;
-      document.getElementById("expiredSchools").innerText = 0;
-      document.getElementById("totalRevenue").innerText = "KES 0";
+      if (!school || typeof school !== "object") continue;
 
-      return;
-    }
-
-    Object.entries(schools).reverse().forEach(([id, school]) => {
-
-      if (!school || typeof school !== "object") return;
-
-      // =====================================
-      // VIEW FILTER (ACTIVE / DELETED)
-      // =====================================
-
-      if (viewMode === "active" && school.deleted === true) return;
-      if (viewMode === "deleted" && school.deleted !== true) return;
+      // FILTER
+      if (viewMode === "active" && school.deleted === true) continue;
+      if (viewMode === "deleted" && school.deleted !== true) continue;
 
       total++;
-
-      // =====================================
-      // STATUS COUNTERS (ONLY ACTIVE VIEW)
-      // =====================================
 
       if (viewMode === "active") {
 
@@ -919,183 +899,164 @@ function loadSchools() {
         }
 
         revenue += Number(school.amountPaid || 0);
-
       }
 
-      // =====================================
-      // EXPIRY DATE
-      // =====================================
-
+      // EXPIRY
       let expiry = "-";
 
-      if (school.subscriptionEndsAt && school.subscriptionEndsAt > 0) {
-        expiry = new Date(school.subscriptionEndsAt).toLocaleDateString();
+      if (
+        school.subscriptionEndsAt &&
+        school.subscriptionEndsAt > 0
+      ) {
+
+        expiry = new Date(
+          school.subscriptionEndsAt
+        ).toLocaleDateString();
 
       } else if (
         school.trialEndsAt &&
         school.subscriptionStatus === "trial"
       ) {
-        expiry = new Date(school.trialEndsAt).toLocaleDateString();
+
+        expiry = new Date(
+          school.trialEndsAt
+        ).toLocaleDateString();
       }
 
-      // =====================================
-      // STATUS STYLE
-      // =====================================
-
+      // STATUS
       let statusClass = "";
-
-      if (school.subscriptionStatus === "trial") statusClass = "trial";
-      if (school.subscriptionStatus === "active") statusClass = "active";
-      if (school.subscriptionStatus === "expired") statusClass = "expired";
-      if (school.locked === true) statusClass = "locked";
-
       let statusLabel = school.subscriptionStatus || "-";
 
+      if (school.subscriptionStatus === "trial")
+        statusClass = "trial";
+
+      if (school.subscriptionStatus === "active")
+        statusClass = "active";
+
+      if (school.subscriptionStatus === "expired")
+        statusClass = "expired";
+
       if (school.locked === true) {
+        statusClass = "locked";
         statusLabel = "Locked";
       }
 
       if (school.deleted === true) {
-        statusLabel = "Deleted";
         statusClass = "expired";
+        statusLabel = "Deleted";
       }
 
-      // =====================================
-      // TABLE ROW
-      // =====================================
+      html += `
+      <tr>
 
-      const tr = document.createElement("tr");
+        <td>
+          ${
+            school.deleted !== true
+              ? `<input type="checkbox"
+                   class="schoolCheckbox"
+                   value="${id}">`
+              : ""
+          }
+        </td>
 
-  tr.innerHTML = `
-  <td>
-    ${
-      school.deleted !== true
-      ? `<input type="checkbox" class="schoolCheckbox" value="${id}">`
-      : ""
+        <td>
+          <div><b>${school.name || id}</b></div>
+          <small>${school.email || ""}</small>
+        </td>
+
+        <td>${school.plan || "-"}</td>
+
+        <td>
+          <span class="${statusClass}">
+            ${statusLabel}
+          </span>
+        </td>
+
+        <td>
+          KES ${Number(
+            school.amountPaid || 0
+          ).toLocaleString()}
+        </td>
+
+        <td>${expiry}</td>
+
+        <td>
+
+          <div class="dropdown">
+
+            <button
+              class="dropdownBtn"
+              onclick="toggleDropdown(this)">
+              Actions ▼
+            </button>
+
+            <div class="dropdown-content">
+
+              ${
+                school.deleted === true
+                ? `
+                <button
+                  style="background:#16a34a;color:white;"
+                  onclick="restoreSchool('${id}')">
+                  ♻️ Restore School
+                </button>
+                `
+                : `
+                <button
+                  class="lockBtn"
+                  onclick="lockSchool('${id}')">
+                  🔒 Lock
+                </button>
+
+                <button
+                  class="unlockBtn"
+                  onclick="unlockSchool('${id}')">
+                  🔓 Unlock
+                </button>
+
+                <button
+                  class="extendBtn"
+                  onclick="extendSubscription('${id}')">
+                  ⏳ Extend
+                </button>
+
+                <button
+                  class="activateBtn"
+                  onclick="activateSchool('${id}')">
+                  ✅ Activate
+                </button>
+
+                <button
+                  style="background:#dc2626;color:white;"
+                  onclick="deleteSchool('${id}')">
+                  🗑️ Delete
+                </button>
+                `
+              }
+
+            </div>
+
+          </div>
+
+        </td>
+
+      </tr>
+      `;
     }
-  </td>
 
-  <td>
-    <div><b>${school.name || id}</b></div>
-    <small>${school.email || ""}</small>
-  </td>
+    table.innerHTML = html;
 
-  <td>${school.plan || "-"}</td>
+    document.getElementById("totalSchools").innerText = total;
+    document.getElementById("paidSchools").innerText = paid;
+    document.getElementById("expiredSchools").innerText = expired;
 
-  <td>
-    <span class="${statusClass}">
-      ${statusLabel}
-    </span>
-  </td>
+    document.getElementById("totalRevenue").innerText =
+      `KES ${revenue.toLocaleString()}`;
 
-  <td>
-    KES ${Number(school.amountPaid || 0).toLocaleString()}
-  </td>
+  };
 
-  <td>${expiry}</td>
-
-  <td>
-
-    <div class="dropdown">
-
-      <button class="dropdownBtn" onclick="toggleDropdown(this)">
-        Actions ▼
-      </button>
-
-      <div class="dropdown-content">
-
-        ${school.deleted === true ? `
-          <button style="background:#16a34a;color:white;"
-            onclick="restoreSchool('${id}')">
-            ♻️ Restore School
-          </button>
-        ` : `
-          <button class="lockBtn" onclick="lockSchool('${id}')">
-            🔒 Lock School
-          </button>
-
-          <button class="unlockBtn" onclick="unlockSchool('${id}')">
-            🔓 Unlock School
-          </button>
-
-          <button class="extendBtn" onclick="extendSubscription('${id}')">
-            ⏳ Extend Subscription
-          </button>
-
-          <button class="activateBtn" onclick="activateSchool('${id}')">
-            ✅ Activate School
-          </button>
-
-          <button style="background:#dc2626;color:white;"
-            onclick="deleteSchool('${id}')">
-            🗑️ Delete School
-          </button>
-        `}
-
-      </div>
-
-    </div>
-
-  </td>
-`;
-
-      table.appendChild(tr);
-
-    });
-
- 
-        // =====================================
-        // UPDATE DASHBOARD CARDS
-        // =====================================
-
-        document.getElementById(
-          "totalSchools"
-        ).innerText =
-          total;
-
-        document.getElementById(
-          "paidSchools"
-        ).innerText =
-          paid;
-
-        document.getElementById(
-          "expiredSchools"
-        ).innerText =
-          expired;
-
-        document.getElementById(
-          "totalRevenue"
-        ).innerText =
-          `KES ${revenue.toLocaleString()}`;
-
-      },
-
-      // =====================================
-      // FIREBASE ERROR
-      // =====================================
-
-      (error) => {
-
-        console.error(
-          "Firebase Error:",
-          error
-        );
-
-        Swal.fire({
-
-          icon:"error",
-
-          title:"Firebase Error",
-
-          text:error.message
-
-        });
-
-      }
-
-    );
-
-  }
+  db.ref("schools").on("value", schoolsListener);
+}
   // =========================================
   // LOCK SCHOOL
   // =========================================
@@ -1399,7 +1360,7 @@ window.toggleDeletedView = function () {
         : "Showing Active Schools"
   });
 
-  loadSchools();
+  
 };
 
 // =========================================
@@ -1904,46 +1865,71 @@ window.resetPassword = async function () {
 
     const choice = await Swal.fire({
       title: "Reset Password",
-      text: "How do you want to receive reset code?",
+      text: "Choose reset method",
       icon: "question",
       showCancelButton: true,
-      confirmButtonText: "📧 Email",
-      cancelButtonText: "📱 Phone"
+      confirmButtonText: "📧 Email Reset",
+      cancelButtonText: "📱 Phone OTP"
     });
 
     // =========================
-    // EMAIL RESET (FIREBASE)
+    // EMAIL RESET (FIXED + SAFE)
     // =========================
     if (choice.isConfirmed) {
 
-      await auth.sendPasswordResetEmail(email);
+      try {
 
-      Swal.fire(
-        "Sent!",
-        "Password reset link sent to email",
-        "success"
-      );
+        await auth.sendPasswordResetEmail(email);
 
-      return;
+        return Swal.fire(
+          "Sent!",
+          "Password reset link sent to email (check inbox/spam)",
+          "success"
+        );
+
+      } catch (err) {
+
+        console.error("EMAIL RESET ERROR:", err);
+
+        return Swal.fire(
+          "Email Reset Failed",
+          err.message,
+          "error"
+        );
+      }
     }
 
     // =========================
-    // PHONE RESET (CUSTOM FLOW)
+    // PHONE RESET (OTP FLOW)
     // =========================
-    const phoneResult = await Swal.fire({
-      title: "Enter Phone Number",
-      input: "text",
-      inputPlaceholder: "+2547XXXXXXXX",
-      showCancelButton: true
-    });
+    if (choice.dismiss === Swal.DismissReason.cancel) {
 
-    if (!phoneResult.value) return;
+      const phoneResult = await Swal.fire({
+        title: "Enter Phone Number",
+        input: "text",
+        inputPlaceholder: "+2547XXXXXXXX",
+        showCancelButton: true
+      });
 
-    const phone = phoneResult.value.trim();
+      if (!phoneResult.value) return;
 
-    await sendPhoneResetCode(phone);
+      const phone = phoneResult.value.trim();
+
+      if (!phone.startsWith("+")) {
+        return Swal.fire(
+          "Invalid Phone",
+          "Use format +2547XXXXXXXX",
+          "error"
+        );
+      }
+
+      await sendPhoneResetCode(phone);
+    }
 
   } catch (err) {
+
+    console.error("RESET ERROR:", err);
+
     Swal.fire("Error", err.message, "error");
   }
 };
@@ -1986,5 +1972,73 @@ async function sendPhoneResetCode(phone) {
 
   }
 }
+// =========================================
+// 📥 SUPER ADMIN: ACTIVATION REQUEST LISTENER
+// =========================================
+function listenForActivationRequests() {
+
+  if (window.__adminNotifListenerAttached) return;
+  window.__adminNotifListenerAttached = true;
+
+  db.ref("adminNotifications").on("value", (snap) => {
+
+    const data = snap.val() || {};
+
+    const requests = Object.values(data)
+      .filter(n => n.type === "SUBSCRIPTION_REQUEST");
+
+    console.log("📥 Activation Requests:", requests);
+
+    renderActivationRequests(requests);
+  });
+}
+
+function renderActivationRequests(requests) {
+
+  let box = document.getElementById("activationRequestsBox");
+
+  if (!box) {
+    console.warn("Missing #activationRequestsBox in HTML");
+    return;
+  }
+
+  if (requests.length === 0) {
+    box.innerHTML = "<p>No pending activation requests</p>";
+    return;
+  }
+
+  box.innerHTML = requests.map(req => `
+    <div style="
+      padding:12px;
+      margin-bottom:10px;
+      border:1px solid #ddd;
+      border-radius:10px;
+      background:#f9fafb;
+    ">
+
+      <b>School:</b> ${req.schoolId}<br>
+      <b>Phone:</b> ${req.phone}<br>
+      <b>Package:</b> ${req.package}<br>
+      <b>Amount:</b> KES ${req.amount}<br>
+      <b>Status:</b> ${req.status}<br><br>
+
+<button onclick="activateSchool('${req.schoolId}')"
+  style="
+    padding:8px 12px;
+    background:#16a34a;
+    color:white;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+  ">
+  Activate Now
+</button>
+
+    </div>
+  `).join("");
+
+}
 </script>
-</script>
+
+</body>
+</html>
