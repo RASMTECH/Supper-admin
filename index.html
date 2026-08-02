@@ -21,13 +21,12 @@
       font-family:Arial;
     }
 
-    /* LOGIN */
-    #loginPage{
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      height:200vh;
-    }
+   #loginPage{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:100vh;
+}
 
     .loginBox{
       width:350px;
@@ -1020,12 +1019,16 @@ function loadSchools() {
                   ⏳ Extend
                 </button>
 
-                <button
-                  class="activateBtn"
-                  onclick="activateSchool('${id}')">
-                  ✅ Activate
-                </button>
-
+             <button
+  class="activateBtn"
+  onclick="activateAndReceipt('${id}')">
+  ✅ Activate & Receipt
+</button>
+<button
+  style="background:#2563eb;color:white;"
+  onclick="generateSchoolReceipt('${id}')">
+  🧾 Generate Receipt
+</button>
                 <button
                   style="background:#dc2626;color:white;"
                   onclick="deleteSchool('${id}')">
@@ -1077,7 +1080,942 @@ window.lockSchool = async function(id){
     Swal.fire({ icon:"error", title:"Failed", text:err.message });
   }
 };
+// =========================================
+// GENERATE OFFICIAL RECEIPT
+// =========================================
 
+window.generateSchoolReceipt = async function (schoolId) {
+
+    try {
+
+        const snap = await db.ref("schools/" + schoolId).once("value");
+
+        if (!snap.exists()) {
+
+            Swal.fire(
+                "Not Found",
+                "School record not found.",
+                "error"
+            );
+
+            return;
+        }
+
+        const school = snap.val();
+
+        const receiptNo =
+            "RASM-" +
+            new Date().getFullYear() +
+            String(Date.now()).slice(-6);
+
+        const today = new Date().toLocaleString();
+
+        const html = `
+
+<div id="officialReceipt"
+style="
+max-width:800px;
+margin:auto;
+background:white;
+padding:35px;
+font-family:Arial,sans-serif;
+border:3px solid #16a34a;
+">
+
+<div style="text-align:center;">
+
+<h1 style="margin:0;color:#16a34a;">
+RASM 360 ERP
+</h1>
+
+<h2 style="margin-top:8px;">
+OFFICIAL PAYMENT RECEIPT
+</h2>
+
+</div>
+
+<hr>
+
+<table
+style="
+width:100%;
+line-height:2;
+font-size:15px;
+">
+
+<tr>
+<td><b>Receipt No</b></td>
+<td>${receiptNo}</td>
+</tr>
+
+<tr>
+<td><b>Date</b></td>
+<td>${today}</td>
+</tr>
+
+<tr>
+<td><b>School Name</b></td>
+<td>${school.name || "-"}</td>
+</tr>
+
+<tr>
+<td><b>School Email</b></td>
+<td>${school.email || "-"}</td>
+</tr>
+
+<tr>
+<td><b>School ID</b></td>
+<td>${schoolId}</td>
+</tr>
+
+<tr>
+<td><b>Package</b></td>
+<td>${school.plan || "-"}</td>
+</tr>
+
+<tr>
+<td><b>Amount Paid</b></td>
+<td>KES ${Number(
+            school.amountPaid || 0
+        ).toLocaleString()}</td>
+</tr>
+
+<tr>
+<td><b>Status</b></td>
+<td style="color:green;font-weight:bold;">
+${school.subscriptionStatus || "ACTIVE"}
+</td>
+</tr>
+
+</table>
+
+<hr>
+
+<div
+style="
+background:#ecfdf5;
+padding:15px;
+border-radius:10px;
+">
+
+<b>Payment Confirmation</b>
+
+<p>
+
+This is an official receipt issued by
+<b>RASM 360 ERP</b> confirming that payment
+for the selected subscription package has
+been received and processed.
+
+</p>
+
+</div>
+
+<div
+style="
+margin-top:30px;
+display:flex;
+justify-content:space-between;
+">
+
+<div>
+
+_____________________
+
+<br>
+
+School Stamp
+
+</div>
+
+<div>
+
+_____________________
+
+<br>
+
+Authorized By
+
+</div>
+
+</div>
+
+<div
+style="
+margin-top:25px;
+text-align:center;
+font-size:13px;
+color:#666;
+">
+
+Powered by RASM Technologies
+
+<br>
+
+Support: 0792 755 676
+
+</div>
+
+</div>
+
+`;
+
+        Swal.fire({
+
+            width:900,
+
+            html:html,
+
+            showCancelButton:true,
+
+            confirmButtonText:"🖨 Print",
+
+            cancelButtonText:"Close"
+
+        }).then(result=>{
+
+            if(result.isConfirmed){
+
+                const win=window.open("","","width=900,height=900");
+
+                win.document.write(html);
+
+                win.document.close();
+
+                win.focus();
+
+                win.print();
+
+            }
+
+        });
+
+    }
+
+    catch(err){
+
+        Swal.fire(
+            "Error",
+            err.message,
+            "error"
+        );
+
+    }
+
+};
+// =======================================================
+// ACTIVATE SCHOOL + GENERATE OFFICIAL RECEIPT
+// RASM 360 ERP
+// =======================================================
+
+window.activateAndReceipt = async function (schoolId) {
+
+    try {
+
+        const snap = await db.ref("schools/" + schoolId).once("value");
+
+        if (!snap.exists()) {
+
+            Swal.fire(
+                "Error",
+                "School not found.",
+                "error"
+            );
+
+            return;
+        }
+
+        const school = snap.val();
+
+        Swal.fire({
+
+            title: "Activate School",
+
+            width: 650,
+
+            html: `
+
+<div style="text-align:left">
+
+<label><b>School</b></label>
+
+<input
+value="${school.name || ""}"
+disabled
+class="swal2-input">
+
+<label><b>Subscription Package</b></label>
+
+<select
+id="receiptPlan"
+class="swal2-input">
+
+<option ${school.plan=="Starter"?"selected":""}>Starter</option>
+
+<option ${school.plan=="Standard"?"selected":""}>Standard</option>
+
+<option ${school.plan=="Premium 1 Year"?"selected":""}>Premium 1 Year</option>
+
+<option ${school.plan=="Premium 2 Years"?"selected":""}>Premium 2 Years</option>
+
+<option ${school.plan=="Premium 5 Years"?"selected":""}>Premium 5 Years</option>
+
+<option ${school.plan=="Premium 10 Years"?"selected":""}>Premium 10 Years</option>
+
+<option ${school.plan=="Lifetime"?"selected":""}>Lifetime</option>
+
+</select>
+
+<label><b>Amount Paid (KES)</b></label>
+
+<input
+id="receiptAmount"
+type="number"
+class="swal2-input"
+value="${school.amountPaid || ""}">
+
+<label><b>M-Pesa Transaction Code</b></label>
+
+<input
+id="receiptMpesa"
+class="swal2-input"
+placeholder="e.g. TGH45KL89P">
+
+`,
+
+            confirmButtonText: "✅ Activate",
+
+            showCancelButton: true,
+
+            preConfirm: () => {
+
+                return {
+
+                    plan:
+                        document.getElementById("receiptPlan").value,
+
+                    amount:
+                        document.getElementById("receiptAmount").value,
+
+                    mpesa:
+                        document.getElementById("receiptMpesa").value.trim()
+
+                };
+
+            }
+
+        }).then(async(result)=>{
+
+            if(!result.isConfirmed) return;
+
+            const data=result.value;
+
+            if(!data.amount){
+
+                Swal.fire(
+                    "Missing Amount",
+                    "",
+                    "warning"
+                );
+
+                return;
+            }
+
+            if(!data.mpesa){
+
+                Swal.fire(
+                    "Enter M-Pesa Code",
+                    "",
+                    "warning"
+                );
+
+                return;
+            }
+
+            // =============================
+            // RECEIPT NUMBER
+            // =============================
+
+            const receiptNumber=
+                "RASM-"+Date.now();
+
+            // =============================
+            // SUBSCRIPTION
+            // =============================
+
+            const now=Date.now();
+
+            let expiry=now;
+
+            switch(data.plan){
+
+                case "Starter":
+                    expiry += 30*24*60*60*1000;
+                    break;
+
+                case "Standard":
+                    expiry += 90*24*60*60*1000;
+                    break;
+
+                case "Premium 1 Year":
+                    expiry += 365*24*60*60*1000;
+                    break;
+
+                case "Premium 2 Years":
+                    expiry += 730*24*60*60*1000;
+                    break;
+
+                case "Premium 5 Years":
+                    expiry += 1825*24*60*60*1000;
+                    break;
+
+                case "Premium 10 Years":
+                    expiry += 3650*24*60*60*1000;
+                    break;
+
+                case "Lifetime":
+                    expiry = 9999999999999;
+                    break;
+
+            }
+
+            // =============================
+            // ACTIVATE SCHOOL
+            // =============================
+
+            await db.ref("schools/"+schoolId).update({
+
+                subscriptionStatus:"active",
+
+                plan:data.plan,
+
+                amountPaid:Number(data.amount),
+
+                subscriptionStartsAt:now,
+
+                subscriptionEndsAt:expiry,
+
+                locked:false,
+
+                activatedAt:now,
+
+                mpesaCode:data.mpesa,
+
+                receiptNumber:receiptNumber
+
+            });
+
+            // =============================
+            // SAVE RECEIPT
+            // =============================
+
+            await db.ref("paymentReceipts/"+receiptNumber).set({
+
+                receiptNumber,
+
+                schoolId,
+
+                schoolName:school.name||"",
+
+                schoolEmail:school.email||"",
+
+                package:data.plan,
+
+                amount:Number(data.amount),
+
+                mpesaCode:data.mpesa,
+
+                generatedAt:now,
+
+                paymentDate:now,
+
+                status:"PAID",
+
+                activated:true
+
+            });
+
+          openReceiptWindow({
+
+    receiptNumber,
+
+    schoolId,
+
+    schoolName:school.name || "",
+
+    schoolEmail:school.email || "",
+
+    plan:data.plan,
+
+    amount:Number(data.amount),
+
+    mpesaCode:data.mpesa,
+
+    paymentDate:now,
+
+    expiryDate:expiry
+
+});
+
+        });
+
+    }
+
+    catch(err){
+
+        Swal.fire(
+
+            "Error",
+
+            err.message,
+
+            "error"
+
+        );
+
+    }
+
+};
+// ======================================================
+// OPEN OFFICIAL RASM RECEIPT
+// ======================================================
+
+window.openReceiptWindow = function(data){
+
+const html = `
+
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+<title>Official Receipt</title>
+
+<style>
+
+body{
+
+font-family:Arial,sans-serif;
+
+background:#f5f5f5;
+
+padding:40px;
+
+}
+
+.receipt{
+
+max-width:850px;
+
+margin:auto;
+
+background:white;
+
+padding:40px;
+
+border-radius:12px;
+
+box-shadow:0 8px 30px rgba(0,0,0,.12);
+
+border-top:8px solid #16a34a;
+
+}
+
+.header{
+
+display:flex;
+
+justify-content:space-between;
+
+align-items:center;
+
+margin-bottom:25px;
+
+}
+
+.logo{
+
+font-size:32px;
+
+font-weight:bold;
+
+color:#16a34a;
+
+}
+
+.receiptTitle{
+
+font-size:26px;
+
+font-weight:bold;
+
+}
+
+table{
+
+width:100%;
+
+border-collapse:collapse;
+
+margin-top:25px;
+
+}
+
+td{
+
+padding:12px;
+
+border-bottom:1px solid #eee;
+
+}
+
+.label{
+
+font-weight:bold;
+
+width:35%;
+
+background:#f9fafb;
+
+}
+
+.notice{
+
+margin-top:25px;
+
+padding:18px;
+
+background:#ecfdf5;
+
+border-left:5px solid #16a34a;
+
+}
+
+.footer{
+
+margin-top:40px;
+
+display:flex;
+
+justify-content:space-between;
+
+}
+
+.printBtn{
+
+margin-top:35px;
+
+padding:14px 28px;
+
+background:#16a34a;
+
+border:none;
+
+color:white;
+
+font-size:16px;
+
+cursor:pointer;
+
+border-radius:8px;
+
+}
+
+@media print{
+
+.printBtn{
+
+display:none;
+
+}
+
+body{
+
+background:white;
+
+padding:0;
+
+}
+
+.receipt{
+
+box-shadow:none;
+
+border:none;
+
+}
+
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="receipt">
+
+<div class="header">
+
+<div>
+
+<div class="logo">
+
+🟢 RASM 360 ERP
+
+</div>
+
+<div>
+
+Professional School Management System
+
+</div>
+
+</div>
+
+<div class="receiptTitle">
+
+OFFICIAL PAYMENT RECEIPT
+
+</div>
+
+</div>
+
+<hr>
+
+<table>
+
+<tr>
+
+<td class="label">
+
+Receipt Number
+
+</td>
+
+<td>
+
+${data.receiptNumber}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+School Name
+
+</td>
+
+<td>
+
+${data.schoolName}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+School Email
+
+</td>
+
+<td>
+
+${data.schoolEmail}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+School ID
+
+</td>
+
+<td>
+
+${data.schoolId}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+Package
+
+</td>
+
+<td>
+
+${data.plan}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+Amount Paid
+
+</td>
+
+<td>
+
+KES ${data.amount.toLocaleString()}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+M-Pesa Code
+
+</td>
+
+<td>
+
+${data.mpesaCode}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+Payment Date
+
+</td>
+
+<td>
+
+${new Date(data.paymentDate).toLocaleString()}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+Subscription Ends
+
+</td>
+
+<td>
+
+${data.expiryDate===9999999999999
+? "Lifetime"
+: new Date(data.expiryDate).toLocaleDateString()}
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+Status
+
+</td>
+
+<td style="color:#16a34a;font-weight:bold;">
+
+✔ PAID & ACTIVATED
+
+</td>
+
+</tr>
+
+</table>
+
+<div class="notice">
+
+<b>Official Notice</b>
+
+<p>
+
+This receipt confirms that payment has been received by RASM Technologies
+and the school's subscription has been successfully activated.
+
+Please retain this receipt for your accounting and audit records.
+
+</p>
+
+</div>
+
+<div class="footer">
+
+<div>
+
+_________________________<br>
+
+Authorized Officer
+
+</div>
+
+<div>
+
+_________________________<br>
+
+School Stamp
+
+</div>
+
+</div>
+
+<center>
+
+<button
+
+class="printBtn"
+
+onclick="window.print()">
+
+🖨 Print Receipt
+
+</button>
+
+</center>
+
+</div>
+
+</body>
+
+</html>
+
+`;
+
+const win=window.open("","_blank","width=950,height=900");
+
+win.document.open();
+
+win.document.write(html);
+
+win.document.close();
+
+};
   // =========================================
   // UNLOCK SCHOOL
   // =========================================
