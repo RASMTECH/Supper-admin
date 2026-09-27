@@ -509,22 +509,35 @@ html{
   >
 
 </div>
-  <table>
- <thead>
-  <tr>
-    <th>
-      <input type="checkbox" id="selectAllSchools" onclick="toggleSelectAll(this)">
-    </th>
-    <th>School</th>
-    <th>Plan</th>
-    <th>Status</th>
-    <th>Amount</th>
-    <th>Expiry</th>
-    <th>Actions</th>
-  </tr>
-</thead>
-    <tbody id="schoolsTable"></tbody>
-  </table>
+ <table>
+  <thead>
+    <tr>
+      <th>
+        <input
+          type="checkbox"
+          id="selectAllSchools"
+          onclick="toggleSelectAll(this)"
+        >
+      </th>
+
+      <th>School</th>
+
+      <th>Plan</th>
+
+      <th>Learners</th>
+
+      <th>Status</th>
+
+      <th>Amount</th>
+
+      <th>Expiry</th>
+
+      <th>Actions</th>
+    </tr>
+  </thead>
+
+  <tbody id="schoolsTable"></tbody>
+</table>
 
 </div>
 <h3 id="viewLabel" style="color:#16a34a;">
@@ -847,6 +860,7 @@ window.logoutAdmin = async function () {
 };
 // =========================================
 // ULTRA FAST LOAD SCHOOLS
+// WITH ACTUAL LEARNER COUNTS
 // =========================================
 
 let viewMode = "active";
@@ -878,11 +892,54 @@ function loadSchools() {
 
       if (!school || typeof school !== "object") continue;
 
-      // FILTER
       if (viewMode === "active" && school.deleted === true) continue;
       if (viewMode === "deleted" && school.deleted !== true) continue;
 
       total++;
+
+      /* =====================================================
+         ACTUAL LEARNER COUNT
+         Path: schools/{schoolId}/students
+         ===================================================== */
+
+      let learnerCount = 0;
+
+      if (
+        school.students &&
+        typeof school.students === "object"
+      ) {
+
+        learnerCount =
+          Object.values(school.students)
+            .filter(student =>
+              student &&
+              student.active === true &&
+              student.deleted !== true
+            )
+            .length;
+      }
+
+      /* =====================================================
+         LEARNER-BASED SUBSCRIPTION RATE
+         Below 500  = KES 20 per learner
+         500+       = KES 15 per learner
+         ===================================================== */
+
+      const learnerRate =
+        learnerCount >= 500
+          ? 15
+          : 20;
+
+      /* =====================================================
+         CURRENT TERM AMOUNT
+         ===================================================== */
+
+      const calculatedAmount =
+        learnerCount * learnerRate;
+
+      /* =====================================================
+         DASHBOARD TOTALS
+         ===================================================== */
 
       if (viewMode === "active") {
 
@@ -893,14 +950,23 @@ function loadSchools() {
           paid++;
         }
 
-        if (school.subscriptionStatus === "expired") {
+        if (
+          school.subscriptionStatus === "expired"
+        ) {
           expired++;
         }
 
-        revenue += Number(school.amountPaid || 0);
+        /*
+         * Use the learner-based calculated amount
+         * instead of school.amountPaid.
+         */
+        revenue += calculatedAmount;
       }
 
-      // EXPIRY
+      /* =====================================================
+         EXPIRY
+         ===================================================== */
+
       let expiry = "-";
 
       if (
@@ -908,160 +974,220 @@ function loadSchools() {
         school.subscriptionEndsAt > 0
       ) {
 
-        expiry = new Date(
-          school.subscriptionEndsAt
-        ).toLocaleDateString();
+        expiry =
+          new Date(
+            school.subscriptionEndsAt
+          ).toLocaleDateString();
 
       } else if (
         school.trialEndsAt &&
         school.subscriptionStatus === "trial"
       ) {
 
-        expiry = new Date(
-          school.trialEndsAt
-        ).toLocaleDateString();
+        expiry =
+          new Date(
+            school.trialEndsAt
+          ).toLocaleDateString();
       }
 
-      // STATUS
+      /* =====================================================
+         STATUS
+         ===================================================== */
+
       let statusClass = "";
-      let statusLabel = school.subscriptionStatus || "-";
 
-      if (school.subscriptionStatus === "trial")
+      let statusLabel =
+        school.subscriptionStatus || "-";
+
+      if (
+        school.subscriptionStatus === "trial"
+      ) {
         statusClass = "trial";
+      }
 
-      if (school.subscriptionStatus === "active")
+      if (
+        school.subscriptionStatus === "active"
+      ) {
         statusClass = "active";
+      }
 
-      if (school.subscriptionStatus === "expired")
+      if (
+        school.subscriptionStatus === "expired"
+      ) {
         statusClass = "expired";
+      }
 
       if (school.locked === true) {
+
         statusClass = "locked";
         statusLabel = "Locked";
       }
 
       if (school.deleted === true) {
+
         statusClass = "expired";
         statusLabel = "Deleted";
       }
 
+      /* =====================================================
+         TABLE ROW
+         ===================================================== */
+
       html += `
-      <tr>
+        <tr>
 
-        <td>
-          ${
-            school.deleted !== true
-              ? `<input type="checkbox"
-                   class="schoolCheckbox"
-                   value="${id}">`
-              : ""
-          }
-        </td>
-
-        <td>
-          <div><b>${school.name || id}</b></div>
-          <small>${school.email || ""}</small>
-        </td>
-
-        <td>${school.plan || "-"}</td>
-
-        <td>
-          <span class="${statusClass}">
-            ${statusLabel}
-          </span>
-        </td>
-
-        <td>
-          KES ${Number(
-            school.amountPaid || 0
-          ).toLocaleString()}
-        </td>
-
-        <td>${expiry}</td>
-
-        <td>
-
-          <div class="dropdown">
-
-            <button
-              class="dropdownBtn"
-              onclick="toggleDropdown(this)">
-              Actions ▼
-            </button>
-
-            <div class="dropdown-content">
-
-              ${
-                school.deleted === true
+          <td>
+            ${
+              school.deleted !== true
                 ? `
-                <button
-                  style="background:#16a34a;color:white;"
-                  onclick="restoreSchool('${id}')">
-                  ♻️ Restore School
-                </button>
+                  <input
+                    type="checkbox"
+                    class="schoolCheckbox"
+                    value="${id}">
                 `
-                : `
-                <button
-                  class="lockBtn"
-                  onclick="lockSchool('${id}')">
-                  🔒 Lock
-                </button>
+                : ""
+            }
+          </td>
 
-                <button
-                  class="unlockBtn"
-                  onclick="unlockSchool('${id}')">
-                  🔓 Unlock
-                </button>
+          <td>
+            <div>
+              <b>${school.name || id}</b>
+            </div>
 
-                <button
-                  class="extendBtn"
-                  onclick="extendSubscription('${id}')">
-                  ⏳ Extend
-                </button>
+            <small>
+              ${school.email || ""}
+            </small>
+          </td>
 
-             <button
-  class="activateBtn"
-  onclick="activateAndReceipt('${id}')">
-  ✅ Activate & Receipt
-</button>
-<button
-  style="background:#2563eb;color:white;"
-  onclick="generateSchoolReceipt('${id}')">
-  🧾 Generate Receipt
-</button>
-                <button
-                  style="background:#dc2626;color:white;"
-                  onclick="deleteSchool('${id}')">
-                  🗑️ Delete
-                </button>
-                `
-              }
+          <td>
+            ${school.plan || "-"}
+          </td>
+
+          <!-- LEARNERS -->
+          <td>
+            <b>
+              ${learnerCount.toLocaleString()}
+            </b>
+          </td>
+
+          <!-- STATUS -->
+          <td>
+            <span class="${statusClass}">
+              ${statusLabel}
+            </span>
+          </td>
+
+          <!-- CALCULATED AMOUNT -->
+          <td>
+  <b style="color:#16a34a;">
+    KES ${calculatedAmount.toLocaleString()}
+  </b>
+</td>
+
+          <!-- EXPIRY -->
+          <td>
+            ${expiry}
+          </td>
+
+          <!-- ACTIONS -->
+          <td>
+
+            <div class="dropdown">
+
+              <button
+                class="dropdownBtn"
+                onclick="toggleDropdown(this)">
+                Actions ▼
+              </button>
+
+              <div class="dropdown-content">
+
+                ${
+                  school.deleted === true
+                  ? `
+                    <button
+                      style="background:#16a34a;color:white;"
+                      onclick="restoreSchool('${id}')">
+                      ♻️ Restore School
+                    </button>
+                  `
+                  : `
+                    <button
+                      class="lockBtn"
+                      onclick="lockSchool('${id}')">
+                      🔒 Lock
+                    </button>
+
+                    <button
+                      class="unlockBtn"
+                      onclick="unlockSchool('${id}')">
+                      🔓 Unlock
+                    </button>
+
+                    <button
+                      class="extendBtn"
+                      onclick="extendSubscription('${id}')">
+                      ⏳ Extend
+                    </button>
+
+                    <button
+                      class="activateBtn"
+                      onclick="activateAndReceipt('${id}')">
+                      ✅ Activate & Receipt
+                    </button>
+
+                    <button
+                      style="background:#2563eb;color:white;"
+                      onclick="generateSchoolReceipt('${id}')">
+                      🧾 Generate Receipt
+                    </button>
+
+                    <button
+                      style="background:#dc2626;color:white;"
+                      onclick="deleteSchool('${id}')">
+                      🗑️ Delete
+                    </button>
+                  `
+                }
+
+              </div>
 
             </div>
 
-          </div>
+          </td>
 
-        </td>
-
-      </tr>
+        </tr>
       `;
     }
 
+    /* =====================================================
+       RENDER TABLE
+       ===================================================== */
+
     table.innerHTML = html;
 
-    document.getElementById("totalSchools").innerText = total;
-    document.getElementById("paidSchools").innerText = paid;
-    document.getElementById("expiredSchools").innerText = expired;
+    /* =====================================================
+       DASHBOARD TOTALS
+       ===================================================== */
+
+    document.getElementById("totalSchools").innerText =
+      total;
+
+    document.getElementById("paidSchools").innerText =
+      paid;
+
+    document.getElementById("expiredSchools").innerText =
+      expired;
 
     document.getElementById("totalRevenue").innerText =
       `KES ${revenue.toLocaleString()}`;
-
   };
 
-  db.ref("schools").on("value", schoolsListener);
-}
-  // =========================================
-  // LOCK SCHOOL
+  db.ref("schools").on(
+    "value",
+    schoolsListener
+  );
+}  // LOCK SCHOOL
   // =========================================
 window.lockSchool = async function(id){
 
@@ -1306,15 +1432,21 @@ Support: 0792 755 676
 // =======================================================
 // ACTIVATE SCHOOL + GENERATE OFFICIAL RECEIPT
 // RASM 360 ERP
+// LEARNER-BASED SUBSCRIPTION PRICING
 // =======================================================
 
 window.activateAndReceipt = async function (schoolId) {
 
     try {
 
-        const snap = await db.ref("schools/" + schoolId).once("value");
+        // ===================================================
+        // 1. LOAD SCHOOL
+        // ===================================================
 
-        if (!snap.exists()) {
+        const schoolSnap =
+            await db.ref("schools/" + schoolId).once("value");
+
+        if (!schoolSnap.exists()) {
 
             Swal.fire(
                 "Error",
@@ -1325,249 +1457,853 @@ window.activateAndReceipt = async function (schoolId) {
             return;
         }
 
-        const school = snap.val();
+        const school =
+            schoolSnap.val() || {};
+
+
+        // ===================================================
+        // 2. LOAD ACTUAL REGISTERED LEARNERS
+        // ===================================================
+
+        const studentsSnap =
+            await db
+                .ref("schools/" + schoolId + "/students")
+                .once("value");
+
+        const students =
+            studentsSnap.val() || {};
+
+        const learnerCount =
+            Object.values(students)
+                .filter(student =>
+                    student &&
+                    student.active === true &&
+                    student.deleted !== true
+                )
+                .length;
+
+
+        // ===================================================
+        // 3. DETERMINE LEARNER RATE
+        //
+        // BELOW 500  = KES 20 / learner / term
+        // 500+       = KES 15 / learner / term
+        // ===================================================
+
+        const learnerRate =
+            learnerCount >= 500
+                ? 15
+                : 20;
+
+
+        // ===================================================
+        // 4. CALCULATE SUBSCRIPTION PRICES
+        // ===================================================
+
+        const termPrice =
+            learnerCount * learnerRate;
+
+        const annualPrice =
+            Math.round(
+                termPrice *
+                3 *
+                0.85
+            );
+
+        const lifetimePrice =
+            annualPrice * 5;
+
+
+        // ===================================================
+        // 5. FORMAT CURRENCY
+        // ===================================================
+
+        const money = function (amount) {
+
+            return (
+                "KES " +
+                Number(amount || 0)
+                    .toLocaleString()
+            );
+
+        };
+
+
+        // ===================================================
+        // 6. SHOW ACTIVATION WINDOW
+        // ===================================================
 
         Swal.fire({
 
             title: "Activate School",
 
-            width: 650,
+            width: 700,
 
             html: `
 
-<div style="text-align:left">
+<div style="
+    text-align:left;
+    font-size:14px;
+">
 
-<label><b>School</b></label>
+    <!-- SCHOOL -->
+    <label>
+        <b>School</b>
+    </label>
 
-<input
-value="${school.name || ""}"
-disabled
-class="swal2-input">
+    <input
+        value="${String(school.name || "")
+            .replace(/"/g, "&quot;")}"
+        disabled
+        class="swal2-input"
+        style="width:90%;"
+    >
 
-<label><b>Subscription Package</b></label>
 
-<select
-id="receiptPlan"
-class="swal2-input">
+    <!-- LEARNER INFORMATION -->
+    <div style="
+        margin-top:15px;
+        padding:15px;
+        border-radius:10px;
+        background:#f8fafc;
+        border:1px solid #e2e8f0;
+    ">
 
-<option ${school.plan=="Starter"?"selected":""}>Starter</option>
+        <div style="
+            display:flex;
+            justify-content:space-between;
+            align-items:center;
+            margin-bottom:8px;
+        ">
 
-<option ${school.plan=="Standard"?"selected":""}>Standard</option>
+            <span>
+                <b>Registered Learners</b>
+            </span>
 
-<option ${school.plan=="Premium 1 Year"?"selected":""}>Premium 1 Year</option>
+            <span style="
+                font-size:20px;
+                font-weight:700;
+            ">
+                ${learnerCount.toLocaleString()}
+            </span>
 
-<option ${school.plan=="Premium 2 Years"?"selected":""}>Premium 2 Years</option>
+        </div>
 
-<option ${school.plan=="Premium 5 Years"?"selected":""}>Premium 5 Years</option>
 
-<option ${school.plan=="Premium 10 Years"?"selected":""}>Premium 10 Years</option>
+        <div style="
+            display:flex;
+            justify-content:space-between;
+            align-items:center;
+        ">
 
-<option ${school.plan=="Lifetime"?"selected":""}>Lifetime</option>
+            <span>
+                <b>Current Rate</b>
+            </span>
 
-</select>
+            <span>
+                ${money(learnerRate)}
+                / learner / term
+            </span>
 
-<label><b>Amount Paid (KES)</b></label>
+        </div>
 
-<input
-id="receiptAmount"
-type="number"
-class="swal2-input"
-value="${school.amountPaid || ""}">
+    </div>
 
-<label><b>M-Pesa Transaction Code</b></label>
 
-<input
-id="receiptMpesa"
-class="swal2-input"
-placeholder="e.g. TGH45KL89P">
+    <!-- SUBSCRIPTION TYPE -->
+    <label style="
+        display:block;
+        margin-top:18px;
+    ">
+        <b>Subscription Period</b>
+    </label>
+
+    <select
+        id="receiptPlan"
+        class="swal2-input"
+        style="width:90%;"
+    >
+
+        <option value="Term">
+            1 Term — ${money(termPrice)}
+        </option>
+
+        <option value="Annual">
+            1 Year / 3 Terms — ${money(annualPrice)}
+        </option>
+
+        <option value="Lifetime">
+            Lifetime — ${money(lifetimePrice)}
+        </option>
+
+    </select>
+
+
+    <!-- CALCULATED AMOUNT -->
+    <label style="
+        display:block;
+        margin-top:15px;
+    ">
+        <b>Amount Payable</b>
+    </label>
+
+    <input
+        id="receiptAmount"
+        type="text"
+        class="swal2-input"
+        value="${money(termPrice)}"
+        readonly
+        style="
+            width:90%;
+            font-weight:700;
+            font-size:18px;
+            background:#f1f5f9;
+        "
+    >
+
+
+    <!-- M-PESA -->
+    <label style="
+        display:block;
+        margin-top:15px;
+    ">
+        <b>M-Pesa Transaction Code</b>
+    </label>
+
+    <input
+        id="receiptMpesa"
+        class="swal2-input"
+        style="width:90%;"
+        placeholder="e.g. TGH45KL89P"
+        autocomplete="off"
+    >
+
+
+    <!-- PRICING INFORMATION -->
+    <div style="
+        margin-top:15px;
+        padding:12px;
+        border-radius:8px;
+        background:#eff6ff;
+        border:1px solid #bfdbfe;
+        line-height:1.6;
+    ">
+
+        <b>Pricing</b><br>
+
+        Term:
+        <b>${money(termPrice)}</b><br>
+
+        Annual:
+        <b>${money(annualPrice)}</b>
+        <span style="color:#16a34a;">
+            (15% annual discount)
+        </span><br>
+
+        Lifetime:
+        <b>${money(lifetimePrice)}</b>
+
+    </div>
+
+</div>
 
 `,
 
-            confirmButtonText: "✅ Activate",
+            confirmButtonText: "✅ Activate & Generate Receipt",
 
             showCancelButton: true,
 
-            preConfirm: () => {
+            cancelButtonText: "Cancel",
+
+            focusConfirm: false,
+
+
+            // =================================================
+            // UPDATE AMOUNT WHEN PLAN CHANGES
+            // =================================================
+
+            didOpen: function () {
+
+                const planSelect =
+                    document.getElementById("receiptPlan");
+
+                const amountInput =
+                    document.getElementById("receiptAmount");
+
+
+                if (!planSelect || !amountInput) {
+                    return;
+                }
+
+
+                planSelect.addEventListener(
+                    "change",
+                    function () {
+
+                        let selectedAmount =
+                            termPrice;
+
+                        if (
+                            this.value === "Annual"
+                        ) {
+
+                            selectedAmount =
+                                annualPrice;
+
+                        }
+
+                        else if (
+                            this.value === "Lifetime"
+                        ) {
+
+                            selectedAmount =
+                                lifetimePrice;
+
+                        }
+
+
+                        amountInput.value =
+                            money(selectedAmount);
+
+                    }
+                );
+
+            },
+
+
+            // =================================================
+            // COLLECT FORM DATA
+            // =================================================
+
+            preConfirm: function () {
+
+                const planElement =
+                    document.getElementById("receiptPlan");
+
+                const mpesaElement =
+                    document.getElementById("receiptMpesa");
+
+
+                if (!planElement) {
+
+                    Swal.showValidationMessage(
+                        "Subscription period could not be loaded."
+                    );
+
+                    return false;
+                }
+
+
+                if (!mpesaElement) {
+
+                    Swal.showValidationMessage(
+                        "M-Pesa field could not be loaded."
+                    );
+
+                    return false;
+                }
+
+
+                const plan =
+                    planElement.value;
+
+
+                const mpesa =
+                    String(
+                        mpesaElement.value || ""
+                    ).trim();
+
+
+                if (!mpesa) {
+
+                    Swal.showValidationMessage(
+                        "Please enter the M-Pesa transaction code."
+                    );
+
+                    return false;
+                }
+
 
                 return {
 
-                    plan:
-                        document.getElementById("receiptPlan").value,
+                    plan: plan,
 
-                    amount:
-                        document.getElementById("receiptAmount").value,
-
-                    mpesa:
-                        document.getElementById("receiptMpesa").value.trim()
+                    mpesa: mpesa
 
                 };
 
             }
 
-        }).then(async(result)=>{
+        }).then(async function (result) {
 
-            if(!result.isConfirmed) return;
 
-            const data=result.value;
+            // =================================================
+            // CANCELLED
+            // =================================================
 
-            if(!data.amount){
+            if (!result.isConfirmed) {
+                return;
+            }
+
+
+            const data =
+                result.value || {};
+
+
+            if (!data.plan) {
 
                 Swal.fire(
-                    "Missing Amount",
-                    "",
+                    "Missing Subscription",
+                    "Please select a subscription period.",
                     "warning"
                 );
 
                 return;
             }
 
-            if(!data.mpesa){
+
+            if (!data.mpesa) {
 
                 Swal.fire(
                     "Enter M-Pesa Code",
-                    "",
+                    "Please enter the M-Pesa transaction code.",
                     "warning"
                 );
 
                 return;
             }
 
-            // =============================
-            // RECEIPT NUMBER
-            // =============================
 
-            const receiptNumber=
-                "RASM-"+Date.now();
+            // =================================================
+            // 7. FINAL LEARNER COUNT CHECK
+            //
+            // Re-read the learner list immediately before
+            // activation so the receipt does not use a stale
+            // learner count.
+            // =================================================
 
-            // =============================
-            // SUBSCRIPTION
-            // =============================
+            const finalStudentsSnap =
+                await db
+                    .ref("schools/" + schoolId + "/students")
+                    .once("value");
 
-            const now=Date.now();
+            const finalStudents =
+                finalStudentsSnap.val() || {};
 
-            let expiry=now;
 
-            switch(data.plan){
+            const finalLearnerCount =
+                Object.values(finalStudents)
+                    .filter(student =>
+                        student &&
+                        student.active === true &&
+                        student.deleted !== true
+                    )
+                    .length;
 
-                case "Starter":
-                    expiry += 30*24*60*60*1000;
-                    break;
 
-                case "Standard":
-                    expiry += 90*24*60*60*1000;
-                    break;
+            const finalLearnerRate =
+                finalLearnerCount >= 500
+                    ? 15
+                    : 20;
 
-                case "Premium 1 Year":
-                    expiry += 365*24*60*60*1000;
-                    break;
 
-                case "Premium 2 Years":
-                    expiry += 730*24*60*60*1000;
-                    break;
+            const finalTermPrice =
+                finalLearnerCount *
+                finalLearnerRate;
 
-                case "Premium 5 Years":
-                    expiry += 1825*24*60*60*1000;
-                    break;
 
-                case "Premium 10 Years":
-                    expiry += 3650*24*60*60*1000;
-                    break;
+            const finalAnnualPrice =
+                Math.round(
+                    finalTermPrice *
+                    3 *
+                    0.85
+                );
 
-                case "Lifetime":
-                    expiry = 9999999999999;
-                    break;
+
+            const finalLifetimePrice =
+                finalAnnualPrice * 5;
+
+
+            // =================================================
+            // 8. FINAL AMOUNT
+            // =================================================
+
+            let finalAmount =
+                finalTermPrice;
+
+            let subscriptionType =
+                "term";
+
+
+            if (
+                data.plan === "Annual"
+            ) {
+
+                finalAmount =
+                    finalAnnualPrice;
+
+                subscriptionType =
+                    "annual";
 
             }
 
-            // =============================
-            // ACTIVATE SCHOOL
-            // =============================
+            else if (
+                data.plan === "Lifetime"
+            ) {
 
-            await db.ref("schools/"+schoolId).update({
+                finalAmount =
+                    finalLifetimePrice;
 
-                subscriptionStatus:"active",
+                subscriptionType =
+                    "lifetime";
 
-                plan:data.plan,
+            }
 
-                amountPaid:Number(data.amount),
 
-                subscriptionStartsAt:now,
+            // =================================================
+            // 9. SUBSCRIPTION EXPIRY
+            // =================================================
 
-                subscriptionEndsAt:expiry,
+            const now =
+                Date.now();
 
-                locked:false,
+            let expiry =
+                now;
 
-                activatedAt:now,
 
-                mpesaCode:data.mpesa,
+            if (
+                subscriptionType === "term"
+            ) {
 
-                receiptNumber:receiptNumber
+                // 1 term = 90 days
+                expiry =
+                    now +
+                    (
+                        90 *
+                        24 *
+                        60 *
+                        60 *
+                        1000
+                    );
+
+            }
+
+            else if (
+                subscriptionType === "annual"
+            ) {
+
+                expiry =
+                    now +
+                    (
+                        365 *
+                        24 *
+                        60 *
+                        60 *
+                        1000
+                    );
+
+            }
+
+            else if (
+                subscriptionType === "lifetime"
+            ) {
+
+                expiry =
+                    9999999999999;
+
+            }
+
+
+            // =================================================
+            // 10. RECEIPT NUMBER
+            // =================================================
+
+            const receiptNumber =
+                "RASM-" +
+                Date.now();
+
+
+            // =================================================
+            // 11. ACTIVATE SCHOOL
+            // =================================================
+
+            await db
+                .ref("schools/" + schoolId)
+                .update({
+
+                    subscriptionStatus:
+                        "active",
+
+                    active:
+                        true,
+
+                    locked:
+                        false,
+
+                    deleted:
+                        false,
+
+                    plan:
+                        data.plan,
+
+                    amountPaid:
+                        finalAmount,
+
+                    paidLearnerCount:
+                        finalLearnerCount,
+
+                    subscriptionType:
+                        subscriptionType,
+
+                    subscriptionRate:
+                        finalLearnerRate,
+
+                    subscriptionTermPrice:
+                        finalTermPrice,
+
+                    subscriptionAnnualPrice:
+                        finalAnnualPrice,
+
+                    subscriptionStartsAt:
+                        now,
+
+                    subscriptionEndsAt:
+                        expiry,
+
+                    activatedAt:
+                        now,
+
+                    mpesaCode:
+                        data.mpesa,
+
+                    receiptNumber:
+                        receiptNumber,
+
+                    lastUpdated:
+                        now
+
+                });
+
+
+            // =================================================
+            // 12. SAVE OFFICIAL PAYMENT RECEIPT
+            // =================================================
+
+            await db
+                .ref(
+                    "paymentReceipts/" +
+                    receiptNumber
+                )
+                .set({
+
+                    receiptNumber:
+
+                        receiptNumber,
+
+                    schoolId:
+
+                        schoolId,
+
+                    schoolName:
+
+                        school.name || "",
+
+                    schoolEmail:
+
+                        school.email || "",
+
+                    package:
+
+                        data.plan,
+
+                    subscriptionType:
+
+                        subscriptionType,
+
+                    learnerCount:
+
+                        finalLearnerCount,
+
+                    learnerRate:
+
+                        finalLearnerRate,
+
+                    termPrice:
+
+                        finalTermPrice,
+
+                    annualPrice:
+
+                        finalAnnualPrice,
+
+                    amount:
+
+                        finalAmount,
+
+                    mpesaCode:
+
+                        data.mpesa,
+
+                    generatedAt:
+
+                        now,
+
+                    paymentDate:
+
+                        now,
+
+                    subscriptionStartsAt:
+
+                        now,
+
+                    subscriptionEndsAt:
+
+                        expiry,
+
+                    status:
+
+                        "PAID",
+
+                    activated:
+
+                        true
+
+                });
+
+
+            // =================================================
+            // 13. GENERATE OFFICIAL RECEIPT
+            // =================================================
+
+            openReceiptWindow({
+
+                receiptNumber:
+
+                    receiptNumber,
+
+                schoolId:
+
+                    schoolId,
+
+                schoolName:
+
+                    school.name || "",
+
+                schoolEmail:
+
+                    school.email || "",
+
+                plan:
+
+                    data.plan,
+
+                subscriptionType:
+
+                    subscriptionType,
+
+                learnerCount:
+
+                    finalLearnerCount,
+
+                learnerRate:
+
+                    finalLearnerRate,
+
+                termPrice:
+
+                    finalTermPrice,
+
+                annualPrice:
+
+                    finalAnnualPrice,
+
+                amount:
+
+                    finalAmount,
+
+                mpesaCode:
+
+                    data.mpesa,
+
+                paymentDate:
+
+                    now,
+
+                expiryDate:
+
+                    expiry
 
             });
 
-            // =============================
-            // SAVE RECEIPT
-            // =============================
 
-            await db.ref("paymentReceipts/"+receiptNumber).set({
+            // =================================================
+            // 14. SUCCESS MESSAGE
+            // =================================================
 
-                receiptNumber,
+            Swal.fire({
 
-                schoolId,
+                icon:
+                    "success",
 
-                schoolName:school.name||"",
+                title:
+                    "School Activated ✓",
 
-                schoolEmail:school.email||"",
+                html: `
 
-                package:data.plan,
+                    <div style="text-align:left">
 
-                amount:Number(data.amount),
+                        <b>School:</b>
+                        ${school.name || schoolId}
+                        <br><br>
 
-                mpesaCode:data.mpesa,
+                        <b>Learners:</b>
+                        ${finalLearnerCount.toLocaleString()}
+                        <br>
 
-                generatedAt:now,
+                        <b>Rate:</b>
+                        KES ${finalLearnerRate.toLocaleString()}
+                        / learner / term
+                        <br>
 
-                paymentDate:now,
+                        <b>Subscription:</b>
+                        ${data.plan}
+                        <br>
 
-                status:"PAID",
+                        <b>Amount Paid:</b>
+                        KES ${finalAmount.toLocaleString()}
+                        <br>
 
-                activated:true
+                        <b>M-Pesa:</b>
+                        ${data.mpesa}
+
+                    </div>
+
+                `,
+
+                confirmButtonText:
+                    "Done"
 
             });
-
-          openReceiptWindow({
-
-    receiptNumber,
-
-    schoolId,
-
-    schoolName:school.name || "",
-
-    schoolEmail:school.email || "",
-
-    plan:data.plan,
-
-    amount:Number(data.amount),
-
-    mpesaCode:data.mpesa,
-
-    paymentDate:now,
-
-    expiryDate:expiry
-
-});
 
         });
 
     }
 
-    catch(err){
+    catch (err) {
+
+        console.error(
+            "activateAndReceipt error:",
+            err
+        );
 
         Swal.fire(
 
-            "Error",
+            "Activation Error",
 
-            err.message,
+            err &&
+            err.message
+                ? err.message
+                : "Unable to activate school.",
 
             "error"
 
@@ -1578,11 +2314,181 @@ placeholder="e.g. TGH45KL89P">
 };
 // ======================================================
 // OPEN OFFICIAL RASM RECEIPT
+// RASM 360 ERP
+// LEARNER-BASED SUBSCRIPTION RECEIPT
 // ======================================================
 
 window.openReceiptWindow = function(data){
 
-const html = `
+    try {
+
+        data = data || {};
+
+
+        // ==================================================
+        // SAFE VALUES
+        // ==================================================
+
+        const receiptNumber =
+            data.receiptNumber || "-";
+
+        const schoolName =
+            data.schoolName || "-";
+
+        const schoolEmail =
+            data.schoolEmail || "-";
+
+        const schoolId =
+            data.schoolId || "-";
+
+        const plan =
+            data.plan || "-";
+
+        const subscriptionType =
+            data.subscriptionType || "";
+
+        const learnerCount =
+            Number(data.learnerCount || 0);
+
+        const learnerRate =
+            Number(data.learnerRate || 0);
+
+        const termPrice =
+            Number(data.termPrice || 0);
+
+        const annualPrice =
+            Number(data.annualPrice || 0);
+
+        const amount =
+            Number(data.amount || 0);
+
+        const mpesaCode =
+            data.mpesaCode || "-";
+
+        const paymentDate =
+            Number(data.paymentDate || Date.now());
+
+        const expiryDate =
+            Number(data.expiryDate || 0);
+
+
+        // ==================================================
+        // FORMAT MONEY
+        // ==================================================
+
+        const money = function(value){
+
+            return (
+                "KES " +
+                Number(value || 0)
+                    .toLocaleString()
+            );
+
+        };
+
+
+        // ==================================================
+        // SUBSCRIPTION LABEL
+        // ==================================================
+
+        let subscriptionLabel =
+            plan;
+
+        if(subscriptionType === "term"){
+
+            subscriptionLabel =
+                "1 Term";
+
+        }
+
+        else if(subscriptionType === "annual"){
+
+            subscriptionLabel =
+                "1 Year / 3 Terms";
+
+        }
+
+        else if(subscriptionType === "lifetime"){
+
+            subscriptionLabel =
+                "Lifetime";
+
+        }
+
+
+        // ==================================================
+        // EXPIRY
+        // ==================================================
+
+        let subscriptionEnds =
+            "-";
+
+
+        if(
+            expiryDate === 9999999999999 ||
+            subscriptionType === "lifetime"
+        ){
+
+            subscriptionEnds =
+                "Lifetime";
+
+        }
+
+        else if(expiryDate > 0){
+
+            subscriptionEnds =
+                new Date(expiryDate)
+                    .toLocaleDateString(
+                        "en-GB",
+                        {
+                            day:"2-digit",
+                            month:"long",
+                            year:"numeric"
+                        }
+                    );
+
+        }
+
+
+        // ==================================================
+        // PAYMENT DATE
+        // ==================================================
+
+        const formattedPaymentDate =
+            new Date(paymentDate)
+                .toLocaleString(
+                    "en-GB",
+                    {
+                        day:"2-digit",
+                        month:"long",
+                        year:"numeric",
+                        hour:"2-digit",
+                        minute:"2-digit"
+                    }
+                );
+
+
+        // ==================================================
+        // SAFE HTML VALUE
+        // ==================================================
+
+        const escapeHtml = function(value){
+
+            return String(value ?? "")
+                .replace(/&/g,"&amp;")
+                .replace(/</g,"&lt;")
+                .replace(/>/g,"&gt;")
+                .replace(/"/g,"&quot;")
+                .replace(/'/g,"&#039;");
+
+        };
+
+
+        // ==================================================
+        // BUILD RECEIPT
+        // ==================================================
+
+        const html = `
 
 <!DOCTYPE html>
 
@@ -1590,161 +2496,373 @@ const html = `
 
 <head>
 
-<title>Official Receipt</title>
+<meta charset="UTF-8">
+
+<title>
+RASM 360 Official Receipt - ${escapeHtml(receiptNumber)}
+</title>
+
 
 <style>
 
+*{
+    box-sizing:border-box;
+}
+
 body{
 
-font-family:Arial,sans-serif;
+    font-family:
+        Arial,
+        Helvetica,
+        sans-serif;
 
-background:#f5f5f5;
+    background:#f5f5f5;
 
-padding:40px;
+    padding:40px;
+
+    margin:0;
+
+    color:#111827;
 
 }
+
 
 .receipt{
 
-max-width:850px;
+    max-width:900px;
 
-margin:auto;
+    margin:auto;
 
-background:white;
+    background:white;
 
-padding:40px;
+    padding:45px;
 
-border-radius:12px;
+    border-radius:12px;
 
-box-shadow:0 8px 30px rgba(0,0,0,.12);
+    box-shadow:
+        0 8px 30px
+        rgba(0,0,0,.12);
 
-border-top:8px solid #16a34a;
+    border-top:
+        8px solid #16a34a;
 
 }
+
 
 .header{
 
-display:flex;
+    display:flex;
 
-justify-content:space-between;
+    justify-content:space-between;
 
-align-items:center;
+    align-items:center;
 
-margin-bottom:25px;
+    gap:30px;
+
+    margin-bottom:25px;
 
 }
+
 
 .logo{
 
-font-size:32px;
+    font-size:30px;
 
-font-weight:bold;
+    font-weight:bold;
 
-color:#16a34a;
+    color:#16a34a;
 
 }
+
+
+.systemName{
+
+    margin-top:6px;
+
+    font-size:14px;
+
+    color:#64748b;
+
+}
+
 
 .receiptTitle{
 
-font-size:26px;
+    font-size:24px;
 
-font-weight:bold;
+    font-weight:bold;
+
+    text-align:right;
+
+    white-space:nowrap;
 
 }
+
+
+.receiptSubtitle{
+
+    font-size:12px;
+
+    color:#64748b;
+
+    margin-top:5px;
+
+    text-align:right;
+
+}
+
+
+.divider{
+
+    height:2px;
+
+    background:#e5e7eb;
+
+    margin:20px 0;
+
+}
+
 
 table{
 
-width:100%;
+    width:100%;
 
-border-collapse:collapse;
+    border-collapse:collapse;
 
-margin-top:25px;
+    margin-top:20px;
 
 }
+
 
 td{
 
-padding:12px;
+    padding:12px;
 
-border-bottom:1px solid #eee;
+    border-bottom:
+        1px solid #e5e7eb;
+
+    vertical-align:middle;
 
 }
+
 
 .label{
 
-font-weight:bold;
+    font-weight:bold;
 
-width:35%;
+    width:36%;
 
-background:#f9fafb;
+    background:#f8fafc;
 
 }
+
+
+.value{
+
+    background:white;
+
+}
+
+
+.sectionTitle{
+
+    margin-top:28px;
+
+    margin-bottom:8px;
+
+    font-size:16px;
+
+    font-weight:bold;
+
+    color:#166534;
+
+}
+
+
+.amountRow td{
+
+    background:#f0fdf4;
+
+    font-size:18px;
+
+    font-weight:bold;
+
+}
+
+
+.amountValue{
+
+    color:#15803d;
+
+    font-size:21px;
+
+    font-weight:bold;
+
+}
+
+
+.learnerHighlight{
+
+    font-weight:bold;
+
+    font-size:17px;
+
+}
+
 
 .notice{
 
-margin-top:25px;
+    margin-top:28px;
 
-padding:18px;
+    padding:18px;
 
-background:#ecfdf5;
+    background:#ecfdf5;
 
-border-left:5px solid #16a34a;
+    border-left:
+        5px solid #16a34a;
+
+    border-radius:6px;
+
+    line-height:1.6;
 
 }
+
+
+.noticeTitle{
+
+    color:#166534;
+
+    font-weight:bold;
+
+    font-size:16px;
+
+}
+
 
 .footer{
 
-margin-top:40px;
+    margin-top:45px;
 
-display:flex;
+    display:flex;
 
-justify-content:space-between;
+    justify-content:space-between;
+
+    gap:40px;
 
 }
+
+
+.signature{
+
+    width:45%;
+
+    text-align:center;
+
+    color:#374151;
+
+}
+
+
+.signatureLine{
+
+    margin-top:35px;
+
+    border-top:
+        1px solid #111827;
+
+    padding-top:7px;
+
+}
+
+
+.receiptFooter{
+
+    margin-top:35px;
+
+    padding-top:15px;
+
+    border-top:
+        1px solid #e5e7eb;
+
+    text-align:center;
+
+    font-size:12px;
+
+    color:#64748b;
+
+}
+
 
 .printBtn{
 
-margin-top:35px;
+    margin-top:35px;
 
-padding:14px 28px;
+    padding:14px 30px;
 
-background:#16a34a;
+    background:#16a34a;
 
-border:none;
+    border:none;
 
-color:white;
+    color:white;
 
-font-size:16px;
+    font-size:16px;
 
-cursor:pointer;
+    cursor:pointer;
 
-border-radius:8px;
+    border-radius:8px;
+
+    font-weight:bold;
 
 }
+
+
+.printBtn:hover{
+
+    background:#15803d;
+
+}
+
 
 @media print{
 
-.printBtn{
+    body{
 
-display:none;
+        background:white;
 
-}
+        padding:0;
 
-body{
+    }
 
-background:white;
 
-padding:0;
+    .receipt{
 
-}
+        max-width:none;
 
-.receipt{
+        width:100%;
 
-box-shadow:none;
+        margin:0;
 
-border:none;
+        padding:30px;
 
-}
+        box-shadow:none;
+
+        border-top:5px solid #16a34a;
+
+    }
+
+
+    .printBtn{
+
+        display:none;
+
+    }
+
+
+    @page{
+
+        margin:12mm;
+
+    }
 
 }
 
@@ -1752,254 +2870,476 @@ border:none;
 
 </head>
 
+
 <body>
+
 
 <div class="receipt">
 
-<div class="header">
 
-<div>
+    <!-- ============================================= -->
+    <!-- HEADER -->
+    <!-- ============================================= -->
 
-<div class="logo">
+    <div class="header">
 
-🟢 RASM 360 ERP
+        <div>
+
+            <div class="logo">
+
+                🟢 RASM 360 ERP
+
+            </div>
+
+            <div class="systemName">
+
+                Professional School Management System
+
+            </div>
+
+        </div>
+
+
+        <div>
+
+            <div class="receiptTitle">
+
+                OFFICIAL PAYMENT RECEIPT
+
+            </div>
+
+            <div class="receiptSubtitle">
+
+                Subscription Activation
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <div class="divider"></div>
+
+
+    <!-- ============================================= -->
+    <!-- RECEIPT INFORMATION -->
+    <!-- ============================================= -->
+
+    <div class="sectionTitle">
+
+        Receipt Information
+
+    </div>
+
+
+    <table>
+
+
+        <tr>
+
+            <td class="label">
+
+                Receipt Number
+
+            </td>
+
+            <td class="value">
+
+                ${escapeHtml(receiptNumber)}
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                Payment Date
+
+            </td>
+
+            <td class="value">
+
+                ${escapeHtml(formattedPaymentDate)}
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                M-Pesa Transaction Code
+
+            </td>
+
+            <td class="value">
+
+                <b>
+                    ${escapeHtml(mpesaCode)}
+                </b>
+
+            </td>
+
+        </tr>
+
+
+    </table>
+
+
+    <!-- ============================================= -->
+    <!-- SCHOOL INFORMATION -->
+    <!-- ============================================= -->
+
+    <div class="sectionTitle">
+
+        School Information
+
+    </div>
+
+
+    <table>
+
+
+        <tr>
+
+            <td class="label">
+
+                School Name
+
+            </td>
+
+            <td class="value">
+
+                <b>
+                    ${escapeHtml(schoolName)}
+                </b>
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                School Email
+
+            </td>
+
+            <td class="value">
+
+                ${escapeHtml(schoolEmail)}
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                School ID
+
+            </td>
+
+            <td class="value">
+
+                ${escapeHtml(schoolId)}
+
+            </td>
+
+        </tr>
+
+
+    </table>
+
+
+    <!-- ============================================= -->
+    <!-- SUBSCRIPTION INFORMATION -->
+    <!-- ============================================= -->
+
+    <div class="sectionTitle">
+
+        Subscription Details
+
+    </div>
+
+
+    <table>
+
+
+        <tr>
+
+            <td class="label">
+
+                Subscription
+
+            </td>
+
+            <td class="value">
+
+                <b>
+                    ${escapeHtml(subscriptionLabel)}
+                </b>
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                Registered Learners
+
+            </td>
+
+            <td class="value learnerHighlight">
+
+                ${learnerCount.toLocaleString()}
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                Learner Rate
+
+            </td>
+
+            <td class="value">
+
+                ${money(learnerRate)}
+                per learner per term
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                Standard Term Price
+
+            </td>
+
+            <td class="value">
+
+                ${money(termPrice)}
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                Annual Price
+
+            </td>
+
+            <td class="value">
+
+                ${money(annualPrice)}
+
+                <span style="
+                    color:#16a34a;
+                    font-size:12px;
+                    margin-left:5px;
+                ">
+                    15% annual discount
+                </span>
+
+            </td>
+
+        </tr>
+
+
+        <tr>
+
+            <td class="label">
+
+                Subscription Ends
+
+            </td>
+
+            <td class="value">
+
+                <b>
+                    ${escapeHtml(subscriptionEnds)}
+                </b>
+
+            </td>
+
+        </tr>
+
+
+        <tr class="amountRow">
+
+            <td class="label">
+
+                Amount Paid
+
+            </td>
+
+            <td class="amountValue">
+
+                ${money(amount)}
+
+            </td>
+
+        </tr>
+
+
+    </table>
+
+
+    <!-- ============================================= -->
+    <!-- STATUS -->
+    <!-- ============================================= -->
+
+    <table>
+
+        <tr>
+
+            <td class="label">
+
+                Payment Status
+
+            </td>
+
+            <td style="
+                color:#15803d;
+                font-weight:bold;
+            ">
+
+                ✔ PAID & ACTIVATED
+
+            </td>
+
+        </tr>
+
+    </table>
+
+
+    <!-- ============================================= -->
+    <!-- OFFICIAL NOTICE -->
+    <!-- ============================================= -->
+
+    <div class="notice">
+
+        <div class="noticeTitle">
+
+            Official Notice
+
+        </div>
+
+
+        <p>
+
+            This receipt confirms that payment has been
+            received by RASM Technologies and that the
+            school's RASM 360 subscription has been
+            successfully activated.
+
+        </p>
+
+
+        <p style="margin-bottom:0;">
+
+            The subscription price is based on the number
+            of active registered learners recorded in the
+            school's RASM 360 system at the time of
+            activation.
+
+        </p>
+
+    </div>
+
+
+    <!-- ============================================= -->
+    <!-- SIGNATURES -->
+    <!-- ============================================= -->
+
+    <div class="footer">
+
+
+        <div class="signature">
+
+            <div class="signatureLine">
+
+                Authorized Officer
+
+            </div>
+
+        </div>
+
+
+        <div class="signature">
+
+            <div class="signatureLine">
+
+                School Stamp
+
+            </div>
+
+        </div>
+
+
+    </div>
+
+
+    <!-- ============================================= -->
+    <!-- FOOTER -->
+    <!-- ============================================= -->
+
+    <div class="receiptFooter">
+
+        RASM 360 ERP
+        &nbsp; | &nbsp;
+        Official Subscription Receipt
+        &nbsp; | &nbsp;
+        Receipt No. ${escapeHtml(receiptNumber)}
+
+    </div>
+
+
+    <!-- ============================================= -->
+    <!-- PRINT -->
+    <!-- ============================================= -->
+
+    <center>
+
+        <button
+            class="printBtn"
+            onclick="window.print()">
+
+            🖨 Print Receipt
+
+        </button>
+
+    </center>
+
 
 </div>
 
-<div>
-
-Professional School Management System
-
-</div>
-
-</div>
-
-<div class="receiptTitle">
-
-OFFICIAL PAYMENT RECEIPT
-
-</div>
-
-</div>
-
-<hr>
-
-<table>
-
-<tr>
-
-<td class="label">
-
-Receipt Number
-
-</td>
-
-<td>
-
-${data.receiptNumber}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-School Name
-
-</td>
-
-<td>
-
-${data.schoolName}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-School Email
-
-</td>
-
-<td>
-
-${data.schoolEmail}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-School ID
-
-</td>
-
-<td>
-
-${data.schoolId}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-Package
-
-</td>
-
-<td>
-
-${data.plan}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-Amount Paid
-
-</td>
-
-<td>
-
-KES ${data.amount.toLocaleString()}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-M-Pesa Code
-
-</td>
-
-<td>
-
-${data.mpesaCode}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-Payment Date
-
-</td>
-
-<td>
-
-${new Date(data.paymentDate).toLocaleString()}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-Subscription Ends
-
-</td>
-
-<td>
-
-${data.expiryDate===9999999999999
-? "Lifetime"
-: new Date(data.expiryDate).toLocaleDateString()}
-
-</td>
-
-</tr>
-
-<tr>
-
-<td class="label">
-
-Status
-
-</td>
-
-<td style="color:#16a34a;font-weight:bold;">
-
-✔ PAID & ACTIVATED
-
-</td>
-
-</tr>
-
-</table>
-
-<div class="notice">
-
-<b>Official Notice</b>
-
-<p>
-
-This receipt confirms that payment has been received by RASM Technologies
-and the school's subscription has been successfully activated.
-
-Please retain this receipt for your accounting and audit records.
-
-</p>
-
-</div>
-
-<div class="footer">
-
-<div>
-
-_________________________<br>
-
-Authorized Officer
-
-</div>
-
-<div>
-
-_________________________<br>
-
-School Stamp
-
-</div>
-
-</div>
-
-<center>
-
-<button
-
-class="printBtn"
-
-onclick="window.print()">
-
-🖨 Print Receipt
-
-</button>
-
-</center>
-
-</div>
 
 </body>
 
@@ -2007,13 +3347,80 @@ onclick="window.print()">
 
 `;
 
-const win=window.open("","_blank","width=950,height=900");
 
-win.document.open();
+        // ==================================================
+        // OPEN RECEIPT WINDOW
+        // ==================================================
 
-win.document.write(html);
+        const win =
+            window.open(
+                "",
+                "_blank",
+                "width=950,height=900"
+            );
 
-win.document.close();
+
+        if(!win){
+
+            Swal.fire(
+                "Receipt Blocked",
+                "Please allow pop-ups in your browser to open the official receipt.",
+                "warning"
+            );
+
+            return;
+
+        }
+
+
+        win.document.open();
+
+        win.document.write(html);
+
+        win.document.close();
+
+
+        // ==================================================
+        // FOCUS RECEIPT WINDOW
+        // ==================================================
+
+        setTimeout(function(){
+
+            try{
+
+                win.focus();
+
+            }
+            catch(e){
+
+                console.warn(
+                    "Receipt window focus failed:",
+                    e
+                );
+
+            }
+
+        },300);
+
+
+    }
+
+    catch(err){
+
+        console.error(
+            "openReceiptWindow error:",
+            err
+        );
+
+        Swal.fire(
+            "Receipt Error",
+            err && err.message
+                ? err.message
+                : "Unable to generate receipt.",
+            "error"
+        );
+
+    }
 
 };
   // =========================================
