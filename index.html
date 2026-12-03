@@ -778,7 +778,7 @@ auth.onAuthStateChanged(async (user) => {
 
     if (!window.__schoolsLoaded) {
 
-      window.__schoolsLoaded = true;
+      window.__schoolsLoaded = false;
 
       loadSchools();
 
@@ -866,9 +866,13 @@ window.logoutAdmin = async function () {
 let viewMode = "active";
 let schoolsListener = null;
 
-function loadSchools() {
+window.loadSchools = function loadSchools() {
 
   const table = document.getElementById("schoolsTable");
+  if (!table) return;
+
+  window.__schoolsLoaded = false;
+  table.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:#2563eb;">Loading registered schools from Firebase...</td></tr>';
 
   if (schoolsListener) {
     db.ref("schools").off("value", schoolsListener);
@@ -876,6 +880,7 @@ function loadSchools() {
 
   schoolsListener = function (snap) {
 
+    window.__schoolsLoaded = true;
     const schools = snap.val() || {};
 
     let total = 0;
@@ -1137,6 +1142,12 @@ function loadSchools() {
                     </button>
 
                     <button
+                      style="background:#7c3aed;color:white;font-weight:800;"
+                      onclick="activateBothPackagesAndReceipt('${id}')">
+                      ⭐ Full Activation – Both Packages
+                    </button>
+
+                    <button
                       style="background:#2563eb;color:white;"
                       onclick="generateSchoolReceipt('${id}')">
                       🧾 Generate Receipt
@@ -1164,7 +1175,7 @@ function loadSchools() {
        RENDER TABLE
        ===================================================== */
 
-    table.innerHTML = html;
+    table.innerHTML = html || '<tr><td colspan="8" style="text-align:center;padding:24px;color:#64748b;">No schools found at /schools. If schools have registered, check Firebase Database rules and registration path.</td></tr>';
 
     /* =====================================================
        DASHBOARD TOTALS
@@ -1185,7 +1196,16 @@ function loadSchools() {
 
   db.ref("schools").on(
     "value",
-    schoolsListener
+    schoolsListener,
+    function (error) {
+      window.__schoolsLoaded = false;
+      console.error("SCHOOLS LOAD FAILED:", error);
+      const table = document.getElementById("schoolsTable");
+      if (table) {
+        const msg = String(error && (error.message || error.code) || "Firebase read failed").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        table.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:#b91c1c;"><b>Unable to load registered schools.</b><br>' + msg + '<br><button onclick="window.__schoolsLoaded=false;loadSchools();" style="margin-top:12px;background:#2563eb;color:white;">Retry Loading Schools</button></td></tr>';
+      }
+    }
   );
 }  // LOCK SCHOOL
   // =========================================
@@ -1430,889 +1450,145 @@ Support: 0792 755 676
 
 };
 // =======================================================
-// ACTIVATE SCHOOL + GENERATE OFFICIAL RECEIPT
-// RASM 360 ERP
-// LEARNER-BASED SUBSCRIPTION PRICING
+// UNIFIED PACKAGE ACTIVATION
+// Rates and discounts mirror the effective main-app configuration.
+// Below 500 active learners: KSh 30 / learner / term.
+// 500+ active learners: KSh 25 / learner / term.
 // =======================================================
-
-window.activateAndReceipt = async function (schoolId) {
-
-    try {
-
-        // ===================================================
-        // 1. LOAD SCHOOL
-        // ===================================================
-
-        const schoolSnap =
-            await db.ref("schools/" + schoolId).once("value");
-
-        if (!schoolSnap.exists()) {
-
-            Swal.fire(
-                "Error",
-                "School not found.",
-                "error"
-            );
-
-            return;
-        }
-
-        const school =
-            schoolSnap.val() || {};
-
-
-        // ===================================================
-        // 2. LOAD ACTUAL REGISTERED LEARNERS
-        // ===================================================
-
-        const studentsSnap =
-            await db
-                .ref("schools/" + schoolId + "/students")
-                .once("value");
-
-        const students =
-            studentsSnap.val() || {};
-
-        const learnerCount =
-            Object.values(students)
-                .filter(student =>
-                    student &&
-                    student.active === true &&
-                    student.deleted !== true
-                )
-                .length;
-
-
-        // ===================================================
-        // 3. DETERMINE LEARNER RATE
-        //
-        // BELOW 500  = KES 20 / learner / term
-        // 500+       = KES 15 / learner / term
-        // ===================================================
-
-        const learnerRate =
-            learnerCount >= 500
-                ? 15
-                : 20;
-
-
-        // ===================================================
-        // 4. CALCULATE SUBSCRIPTION PRICES
-        // ===================================================
-
-        const termPrice =
-            learnerCount * learnerRate;
-
-        const annualPrice =
-            Math.round(
-                termPrice *
-                3 *
-                0.85
-            );
-
-        const lifetimePrice =
-            annualPrice * 5;
-
-
-        // ===================================================
-        // 5. FORMAT CURRENCY
-        // ===================================================
-
-        const money = function (amount) {
-
-            return (
-                "KES " +
-                Number(amount || 0)
-                    .toLocaleString()
-            );
-
+window.activateSelectedPackagesAndReceipt = async function (schoolId, defaultPackage) {
+  const money = n => 'KSh ' + Number(n || 0).toLocaleString();
+  const safe = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const activeLearners = students => Object.values(students || {}).filter(x => x && x.active === true && x.deleted !== true).length;
+  const durationDays = {term:90, two_terms:180, annual:365, lifetime:null};
+  const periodLabels = {term:'One Term (90 days)', two_terms:'Two Terms (180 days)', annual:'One Year (365 days, 15% discount)', lifetime:'Lifetime'};
+  const periodOrder = ['term','two_terms','annual','lifetime'];
+  const makePrices = (count, rate) => {
+    const term = Math.round(count * rate);
+    const annual = Math.round(term * 3 * 0.85);
+    return {term, two_terms:term * 2, annual, lifetime:annual * 5};
+  };
+  try {
+    const schoolSnap = await db.ref('schools/' + schoolId).once('value');
+    if (!schoolSnap.exists()) { await Swal.fire('School Not Found','The school record could not be found.','error'); return; }
+    const school = schoolSnap.val() || {};
+    const studentsSnap = await db.ref('schools/' + schoolId + '/students').once('value');
+    const learnerCount = activeLearners(studentsSnap.val());
+    const rate = learnerCount >= 500 ? 25 : 30;
+    const examPrices = makePrices(learnerCount, rate);
+    const smPrices = makePrices(learnerCount, rate);
+    const defaultSelection = defaultPackage === 'school_management' ? 'school_management' : defaultPackage === 'both' ? 'both' : 'exam_management';
+    const optionHtml = periodOrder.map(k => `<option value="${k}">${periodLabels[k]}</option>`).join('');
+    const initialTotal = defaultSelection === 'both' ? examPrices.term + smPrices.term : defaultSelection === 'school_management' ? smPrices.term : examPrices.term;
+    const result = await Swal.fire({
+      title:'Full School Activation', width:760, icon:'question', showCancelButton:true,
+      confirmButtonText:'Verify Payment & Activate', confirmButtonColor:'#2563eb', cancelButtonText:'Cancel',
+      html:`<div style="text-align:left;line-height:1.6;font-size:14px">
+        <div style="padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:12px"><b>School:</b> ${safe(school.name || schoolId)}<br><b>Actual active learners:</b> ${learnerCount.toLocaleString()}<br><b>Applicable rate:</b> ${money(rate)} per learner per term</div>
+        <label for="rasmPackageChoice"><b>Package to activate</b></label>
+        <select id="rasmPackageChoice" class="swal2-input" style="width:100%;margin:6px 0 12px">
+          <option value="exam_management" ${defaultSelection==='exam_management'?'selected':''}>Exam Management only</option>
+          <option value="school_management" ${defaultSelection==='school_management'?'selected':''}>School Management only (all nine modules)</option>
+          <option value="both" ${defaultSelection==='both'?'selected':''}>Full Activation — Both packages</option>
+        </select>
+        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;margin:4px 0 12px">
+          <thead><tr style="background:#f1f5f9"><th style="text-align:left;padding:8px">Package</th><th style="text-align:right;padding:8px">Rate / learner</th><th style="text-align:right;padding:8px">Term amount</th></tr></thead>
+          <tbody><tr><td style="padding:8px;border-bottom:1px solid #e2e8f0">Exam Management</td><td style="text-align:right;padding:8px;border-bottom:1px solid #e2e8f0">${money(rate)}</td><td style="text-align:right;padding:8px;border-bottom:1px solid #e2e8f0">${money(examPrices.term)}</td></tr>
+          <tr><td style="padding:8px">School Management</td><td style="text-align:right;padding:8px">${money(rate)}</td><td style="text-align:right;padding:8px">${money(smPrices.term)}</td></tr></tbody>
+        </table></div>
+        <label for="rasmActivationPeriod"><b>Subscription period</b></label>
+        <select id="rasmActivationPeriod" class="swal2-input" style="width:100%;margin:6px 0 12px">${optionHtml}</select>
+        <div style="padding:12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:9px;margin:8px 0"><b>Amount payable</b><div id="rasmActivationAmount" style="font-size:23px;font-weight:900;color:#1d4ed8">${money(initialTotal)}</div><div id="rasmActivationBreakdown" style="font-size:12px;color:#475569;margin-top:5px"></div></div>
+        <label for="rasmActivationMpesa"><b>M-Pesa transaction code</b></label>
+        <input id="rasmActivationMpesa" class="swal2-input" style="width:100%;margin:6px 0" placeholder="Enter verified M-Pesa transaction code" autocomplete="off">
+        <p style="color:#b45309;margin:8px 0 0;font-size:12px"><b>Important:</b> Verify the payment amount received before activating. Learner count and totals will be recalculated immediately before saving.</p>
+      </div>`,
+      didOpen:() => {
+        const pkg=document.getElementById('rasmPackageChoice'), period=document.getElementById('rasmActivationPeriod');
+        const amount=document.getElementById('rasmActivationAmount'), breakdown=document.getElementById('rasmActivationBreakdown');
+        const refresh=()=>{
+          const selected=pkg.value, p=period.value;
+          const exam=selected==='exam_management'||selected==='both';
+          const sm=selected==='school_management'||selected==='both';
+          const total=(exam?examPrices[p]:0)+(sm?smPrices[p]:0);
+          amount.textContent=money(total);
+          breakdown.textContent=selected==='both' ? `Exam Management: ${money(examPrices[p])} · School Management: ${money(smPrices[p])}` : `${selected==='exam_management'?'Exam Management':'School Management'}: ${money(total)}`;
         };
-
-
-        // ===================================================
-        // 6. SHOW ACTIVATION WINDOW
-        // ===================================================
-
-        Swal.fire({
-
-            title: "Activate School",
-
-            width: 700,
-
-            html: `
-
-<div style="
-    text-align:left;
-    font-size:14px;
-">
-
-    <!-- SCHOOL -->
-    <label>
-        <b>School</b>
-    </label>
-
-    <input
-        value="${String(school.name || "")
-            .replace(/"/g, "&quot;")}"
-        disabled
-        class="swal2-input"
-        style="width:90%;"
-    >
-
-
-    <!-- LEARNER INFORMATION -->
-    <div style="
-        margin-top:15px;
-        padding:15px;
-        border-radius:10px;
-        background:#f8fafc;
-        border:1px solid #e2e8f0;
-    ">
-
-        <div style="
-            display:flex;
-            justify-content:space-between;
-            align-items:center;
-            margin-bottom:8px;
-        ">
-
-            <span>
-                <b>Registered Learners</b>
-            </span>
-
-            <span style="
-                font-size:20px;
-                font-weight:700;
-            ">
-                ${learnerCount.toLocaleString()}
-            </span>
-
-        </div>
-
-
-        <div style="
-            display:flex;
-            justify-content:space-between;
-            align-items:center;
-        ">
-
-            <span>
-                <b>Current Rate</b>
-            </span>
-
-            <span>
-                ${money(learnerRate)}
-                / learner / term
-            </span>
-
-        </div>
-
-    </div>
-
-
-    <!-- SUBSCRIPTION TYPE -->
-    <label style="
-        display:block;
-        margin-top:18px;
-    ">
-        <b>Subscription Period</b>
-    </label>
-
-    <select
-        id="receiptPlan"
-        class="swal2-input"
-        style="width:90%;"
-    >
-
-        <option value="Term">
-            1 Term — ${money(termPrice)}
-        </option>
-
-        <option value="Annual">
-            1 Year / 3 Terms — ${money(annualPrice)}
-        </option>
-
-        <option value="Lifetime">
-            Lifetime — ${money(lifetimePrice)}
-        </option>
-
-    </select>
-
-
-    <!-- CALCULATED AMOUNT -->
-    <label style="
-        display:block;
-        margin-top:15px;
-    ">
-        <b>Amount Payable</b>
-    </label>
-
-    <input
-        id="receiptAmount"
-        type="text"
-        class="swal2-input"
-        value="${money(termPrice)}"
-        readonly
-        style="
-            width:90%;
-            font-weight:700;
-            font-size:18px;
-            background:#f1f5f9;
-        "
-    >
-
-
-    <!-- M-PESA -->
-    <label style="
-        display:block;
-        margin-top:15px;
-    ">
-        <b>M-Pesa Transaction Code</b>
-    </label>
-
-    <input
-        id="receiptMpesa"
-        class="swal2-input"
-        style="width:90%;"
-        placeholder="e.g. TGH45KL89P"
-        autocomplete="off"
-    >
-
-
-    <!-- PRICING INFORMATION -->
-    <div style="
-        margin-top:15px;
-        padding:12px;
-        border-radius:8px;
-        background:#eff6ff;
-        border:1px solid #bfdbfe;
-        line-height:1.6;
-    ">
-
-        <b>Pricing</b><br>
-
-        Term:
-        <b>${money(termPrice)}</b><br>
-
-        Annual:
-        <b>${money(annualPrice)}</b>
-        <span style="color:#16a34a;">
-            (15% annual discount)
-        </span><br>
-
-        Lifetime:
-        <b>${money(lifetimePrice)}</b>
-
-    </div>
-
-</div>
-
-`,
-
-            confirmButtonText: "✅ Activate & Generate Receipt",
-
-            showCancelButton: true,
-
-            cancelButtonText: "Cancel",
-
-            focusConfirm: false,
-
-
-            // =================================================
-            // UPDATE AMOUNT WHEN PLAN CHANGES
-            // =================================================
-
-            didOpen: function () {
-
-                const planSelect =
-                    document.getElementById("receiptPlan");
-
-                const amountInput =
-                    document.getElementById("receiptAmount");
-
-
-                if (!planSelect || !amountInput) {
-                    return;
-                }
-
-
-                planSelect.addEventListener(
-                    "change",
-                    function () {
-
-                        let selectedAmount =
-                            termPrice;
-
-                        if (
-                            this.value === "Annual"
-                        ) {
-
-                            selectedAmount =
-                                annualPrice;
-
-                        }
-
-                        else if (
-                            this.value === "Lifetime"
-                        ) {
-
-                            selectedAmount =
-                                lifetimePrice;
-
-                        }
-
-
-                        amountInput.value =
-                            money(selectedAmount);
-
-                    }
-                );
-
-            },
-
-
-            // =================================================
-            // COLLECT FORM DATA
-            // =================================================
-
-            preConfirm: function () {
-
-                const planElement =
-                    document.getElementById("receiptPlan");
-
-                const mpesaElement =
-                    document.getElementById("receiptMpesa");
-
-
-                if (!planElement) {
-
-                    Swal.showValidationMessage(
-                        "Subscription period could not be loaded."
-                    );
-
-                    return false;
-                }
-
-
-                if (!mpesaElement) {
-
-                    Swal.showValidationMessage(
-                        "M-Pesa field could not be loaded."
-                    );
-
-                    return false;
-                }
-
-
-                const plan =
-                    planElement.value;
-
-
-                const mpesa =
-                    String(
-                        mpesaElement.value || ""
-                    ).trim();
-
-
-                if (!mpesa) {
-
-                    Swal.showValidationMessage(
-                        "Please enter the M-Pesa transaction code."
-                    );
-
-                    return false;
-                }
-
-
-                return {
-
-                    plan: plan,
-
-                    mpesa: mpesa
-
-                };
-
-            }
-
-        }).then(async function (result) {
-
-
-            // =================================================
-            // CANCELLED
-            // =================================================
-
-            if (!result.isConfirmed) {
-                return;
-            }
-
-
-            const data =
-                result.value || {};
-
-
-            if (!data.plan) {
-
-                Swal.fire(
-                    "Missing Subscription",
-                    "Please select a subscription period.",
-                    "warning"
-                );
-
-                return;
-            }
-
-
-            if (!data.mpesa) {
-
-                Swal.fire(
-                    "Enter M-Pesa Code",
-                    "Please enter the M-Pesa transaction code.",
-                    "warning"
-                );
-
-                return;
-            }
-
-
-            // =================================================
-            // 7. FINAL LEARNER COUNT CHECK
-            //
-            // Re-read the learner list immediately before
-            // activation so the receipt does not use a stale
-            // learner count.
-            // =================================================
-
-            const finalStudentsSnap =
-                await db
-                    .ref("schools/" + schoolId + "/students")
-                    .once("value");
-
-            const finalStudents =
-                finalStudentsSnap.val() || {};
-
-
-            const finalLearnerCount =
-                Object.values(finalStudents)
-                    .filter(student =>
-                        student &&
-                        student.active === true &&
-                        student.deleted !== true
-                    )
-                    .length;
-
-
-            const finalLearnerRate =
-                finalLearnerCount >= 500
-                    ? 15
-                    : 20;
-
-
-            const finalTermPrice =
-                finalLearnerCount *
-                finalLearnerRate;
-
-
-            const finalAnnualPrice =
-                Math.round(
-                    finalTermPrice *
-                    3 *
-                    0.85
-                );
-
-
-            const finalLifetimePrice =
-                finalAnnualPrice * 5;
-
-
-            // =================================================
-            // 8. FINAL AMOUNT
-            // =================================================
-
-            let finalAmount =
-                finalTermPrice;
-
-            let subscriptionType =
-                "term";
-
-
-            if (
-                data.plan === "Annual"
-            ) {
-
-                finalAmount =
-                    finalAnnualPrice;
-
-                subscriptionType =
-                    "annual";
-
-            }
-
-            else if (
-                data.plan === "Lifetime"
-            ) {
-
-                finalAmount =
-                    finalLifetimePrice;
-
-                subscriptionType =
-                    "lifetime";
-
-            }
-
-
-            // =================================================
-            // 9. SUBSCRIPTION EXPIRY
-            // =================================================
-
-            const now =
-                Date.now();
-
-            let expiry =
-                now;
-
-
-            if (
-                subscriptionType === "term"
-            ) {
-
-                // 1 term = 90 days
-                expiry =
-                    now +
-                    (
-                        90 *
-                        24 *
-                        60 *
-                        60 *
-                        1000
-                    );
-
-            }
-
-            else if (
-                subscriptionType === "annual"
-            ) {
-
-                expiry =
-                    now +
-                    (
-                        365 *
-                        24 *
-                        60 *
-                        60 *
-                        1000
-                    );
-
-            }
-
-            else if (
-                subscriptionType === "lifetime"
-            ) {
-
-                expiry =
-                    9999999999999;
-
-            }
-
-
-            // =================================================
-            // 10. RECEIPT NUMBER
-            // =================================================
-
-            const receiptNumber =
-                "RASM-" +
-                Date.now();
-
-
-            // =================================================
-            // 11. ACTIVATE SCHOOL
-            // =================================================
-
-            await db
-                .ref("schools/" + schoolId)
-                .update({
-
-                    subscriptionStatus:
-                        "active",
-
-                    active:
-                        true,
-
-                    locked:
-                        false,
-
-                    deleted:
-                        false,
-
-                    plan:
-                        data.plan,
-
-                    amountPaid:
-                        finalAmount,
-
-                    paidLearnerCount:
-                        finalLearnerCount,
-
-                    subscriptionType:
-                        subscriptionType,
-
-                    subscriptionRate:
-                        finalLearnerRate,
-
-                    subscriptionTermPrice:
-                        finalTermPrice,
-
-                    subscriptionAnnualPrice:
-                        finalAnnualPrice,
-
-                    subscriptionStartsAt:
-                        now,
-
-                    subscriptionEndsAt:
-                        expiry,
-
-                    activatedAt:
-                        now,
-
-                    mpesaCode:
-                        data.mpesa,
-
-                    receiptNumber:
-                        receiptNumber,
-
-                    lastUpdated:
-                        now
-
-                });
-
-
-            // =================================================
-            // 12. SAVE OFFICIAL PAYMENT RECEIPT
-            // =================================================
-
-            await db
-                .ref(
-                    "paymentReceipts/" +
-                    receiptNumber
-                )
-                .set({
-
-                    receiptNumber:
-
-                        receiptNumber,
-
-                    schoolId:
-
-                        schoolId,
-
-                    schoolName:
-
-                        school.name || "",
-
-                    schoolEmail:
-
-                        school.email || "",
-
-                    package:
-
-                        data.plan,
-
-                    subscriptionType:
-
-                        subscriptionType,
-
-                    learnerCount:
-
-                        finalLearnerCount,
-
-                    learnerRate:
-
-                        finalLearnerRate,
-
-                    termPrice:
-
-                        finalTermPrice,
-
-                    annualPrice:
-
-                        finalAnnualPrice,
-
-                    amount:
-
-                        finalAmount,
-
-                    mpesaCode:
-
-                        data.mpesa,
-
-                    generatedAt:
-
-                        now,
-
-                    paymentDate:
-
-                        now,
-
-                    subscriptionStartsAt:
-
-                        now,
-
-                    subscriptionEndsAt:
-
-                        expiry,
-
-                    status:
-
-                        "PAID",
-
-                    activated:
-
-                        true
-
-                });
-
-
-            // =================================================
-            // 13. GENERATE OFFICIAL RECEIPT
-            // =================================================
-
-            openReceiptWindow({
-
-                receiptNumber:
-
-                    receiptNumber,
-
-                schoolId:
-
-                    schoolId,
-
-                schoolName:
-
-                    school.name || "",
-
-                schoolEmail:
-
-                    school.email || "",
-
-                plan:
-
-                    data.plan,
-
-                subscriptionType:
-
-                    subscriptionType,
-
-                learnerCount:
-
-                    finalLearnerCount,
-
-                learnerRate:
-
-                    finalLearnerRate,
-
-                termPrice:
-
-                    finalTermPrice,
-
-                annualPrice:
-
-                    finalAnnualPrice,
-
-                amount:
-
-                    finalAmount,
-
-                mpesaCode:
-
-                    data.mpesa,
-
-                paymentDate:
-
-                    now,
-
-                expiryDate:
-
-                    expiry
-
-            });
-
-
-            // =================================================
-            // 14. SUCCESS MESSAGE
-            // =================================================
-
-            Swal.fire({
-
-                icon:
-                    "success",
-
-                title:
-                    "School Activated ✓",
-
-                html: `
-
-                    <div style="text-align:left">
-
-                        <b>School:</b>
-                        ${school.name || schoolId}
-                        <br><br>
-
-                        <b>Learners:</b>
-                        ${finalLearnerCount.toLocaleString()}
-                        <br>
-
-                        <b>Rate:</b>
-                        KES ${finalLearnerRate.toLocaleString()}
-                        / learner / term
-                        <br>
-
-                        <b>Subscription:</b>
-                        ${data.plan}
-                        <br>
-
-                        <b>Amount Paid:</b>
-                        KES ${finalAmount.toLocaleString()}
-                        <br>
-
-                        <b>M-Pesa:</b>
-                        ${data.mpesa}
-
-                    </div>
-
-                `,
-
-                confirmButtonText:
-                    "Done"
-
-            });
-
-        });
-
-    }
-
-    catch (err) {
-
-        console.error(
-            "activateAndReceipt error:",
-            err
-        );
-
-        Swal.fire(
-
-            "Activation Error",
-
-            err &&
-            err.message
-                ? err.message
-                : "Unable to activate school.",
-
-            "error"
-
-        );
-
-    }
-
+        pkg.addEventListener('change',refresh); period.addEventListener('change',refresh); refresh();
+      },
+      preConfirm:() => {
+        const pkg=document.getElementById('rasmPackageChoice')?.value;
+        const period=document.getElementById('rasmActivationPeriod')?.value;
+        const mpesa=String(document.getElementById('rasmActivationMpesa')?.value||'').trim();
+        if(!['exam_management','school_management','both'].includes(pkg)){Swal.showValidationMessage('Select a valid package.');return false;}
+        if(!durationDays.hasOwnProperty(period)){Swal.showValidationMessage('Select a valid subscription period.');return false;}
+        if(!mpesa){Swal.showValidationMessage('Enter the M-Pesa transaction code after verifying payment.');return false;}
+        return {pkg,period,mpesa};
+      }
+    });
+    if(!result.isConfirmed || !result.value) return;
+
+    // Re-read the actual learner records immediately before activation.
+    const finalStudentsSnap=await db.ref('schools/'+schoolId+'/students').once('value');
+    const finalLearnerCount=activeLearners(finalStudentsSnap.val());
+    const finalRate=finalLearnerCount>=500?25:30;
+    const finalExam=makePrices(finalLearnerCount,finalRate), finalSm=makePrices(finalLearnerCount,finalRate);
+    const {pkg,period,mpesa}=result.value;
+    const activateExam=pkg==='exam_management'||pkg==='both';
+    const activateSm=pkg==='school_management'||pkg==='both';
+    const examAmount=activateExam?finalExam[period]:0, smAmount=activateSm?finalSm[period]:0;
+    const totalAmount=examAmount+smAmount;
+    const now=Date.now(), expiry=period==='lifetime'?9999999999999:now+durationDays[period]*86400000;
+    const receiptNumber='RASM-'+(pkg==='both'?'FULL':pkg==='school_management'?'SM':'EXAM')+'-'+now;
+    const updates={active:true,locked:false,deleted:false};
+    if(activateExam) Object.assign(updates,{
+      subscriptionStatus:'active',plan:period==='term'?'Term':period==='two_terms'?'Two Terms':period==='annual'?'Annual':'Lifetime',amountPaid:examAmount,paidLearnerCount:finalLearnerCount,subscriptionType:period,
+      subscriptionRate:finalRate,subscriptionTermPrice:finalExam.term,subscriptionAnnualPrice:finalExam.annual,
+      subscriptionStartsAt:now,subscriptionEndsAt:expiry,activatedAt:now,mpesaCode:mpesa,receiptNumber,lastUpdated:now
+    });
+    if(activateSm) Object.assign(updates,{
+      schoolManagementSubscriptionStatus:'active',schoolManagementSubscriptionType:period,
+      schoolManagementSubscriptionStartsAt:now,schoolManagementSubscriptionEndsAt:expiry,
+      schoolManagementSubscriptionAmountPaid:smAmount,schoolManagementSubscriptionPaidLearnerCount:finalLearnerCount,
+      schoolManagementSubscriptionRate:finalRate,schoolManagementSubscriptionTermPrice:finalSm.term,
+      schoolManagementSubscriptionAnnualPrice:finalSm.annual,schoolManagementSubscriptionMpesaCode:mpesa,
+      schoolManagementSubscriptionReceiptNumber:receiptNumber,schoolManagementSubscriptionActivatedAt:now,
+      schoolManagementSubscriptionLastUpdated:now
+    });
+    await db.ref('schools/'+schoolId).update(updates);
+    const packages=[];
+    if(activateExam) packages.push({package:'Exam Management',packageKey:'exam_management',amount:examAmount,learnerRate:finalRate,termPrice:finalExam.term,annualPrice:finalExam.annual});
+    if(activateSm) packages.push({package:'School Management',packageKey:'school_management',amount:smAmount,learnerRate:finalRate,termPrice:finalSm.term,annualPrice:finalSm.annual,modules:['Teachers','Support Staff','ICT','Attendance','Library','Fees','Transport','Hostel','Inventory']});
+    await db.ref('paymentReceipts/'+receiptNumber).set({
+      receiptNumber,schoolId,schoolName:school.name||'',schoolEmail:school.email||'',package:pkg==='both'?'Full Activation – Exam Management + School Management':packages[0].package,
+      packageKey:pkg,packages,subscriptionType:period,learnerCount:finalLearnerCount,learnerRate:finalRate,
+      examManagementAmount:examAmount,schoolManagementAmount:smAmount,totalAmount,amount:totalAmount,mpesaCode:mpesa,
+      generatedAt:now,paymentDate:now,subscriptionStartsAt:now,subscriptionEndsAt:expiry,status:'PAID',activated:true
+    });
+    if(typeof window.openReceiptWindow==='function') window.openReceiptWindow({
+      receiptNumber,schoolId,schoolName:school.name||'',schoolEmail:school.email||'',
+      plan:pkg==='both'?'Full Activation – Both Packages':packages[0].package,
+      subscriptionType:period,learnerCount:finalLearnerCount,learnerRate:finalRate,
+      termPrice:activateExam?finalExam.term:finalSm.term,
+      annualPrice:activateExam?finalExam.annual:finalSm.annual,amount:totalAmount,
+      mpesaCode:mpesa,paymentDate:now,expiryDate:expiry
+    });
+    if(typeof logAction==='function') logAction(pkg==='both'?'FULL_ACTIVATE_BOTH_PACKAGES':activateSm?'ACTIVATE_SCHOOL_MANAGEMENT_PACKAGE':'ACTIVATE_EXAM_MANAGEMENT_PACKAGE',schoolId);
+    const packageSummary=packages.map(x=>`<b>${safe(x.package)}:</b> ${money(x.amount)}`).join('<br>');
+    await Swal.fire({icon:'success',title:'Package Activation Successful',html:`<div style="text-align:left;line-height:1.8"><b>School:</b> ${safe(school.name||schoolId)}<br><b>Active learners:</b> ${finalLearnerCount.toLocaleString()}<br><b>Rate:</b> ${money(finalRate)} per learner / term<br><b>Period:</b> ${safe(periodLabels[period])}<br>${packageSummary}<br><b>Total paid:</b> ${money(totalAmount)}<br><b>Receipt:</b> ${safe(receiptNumber)}<br><br>${activateSm?'All nine School Management modules are active. ':''}${activateExam?'Exam Management is active.':''}</div>`});
+  } catch(err) {
+    console.error('Package activation failed:',err);
+    await Swal.fire('Activation Failed',err&&err.message?err.message:'Could not activate the selected package(s).','error');
+  }
 };
-// ======================================================
+
+// Existing action buttons retain their names and workflows.
+window.activateAndReceipt = async function(schoolId) {
+  return window.activateSelectedPackagesAndReceipt(schoolId,'exam_management');
+};
+window.activateBothPackagesAndReceipt = async function(schoolId) {
+  return window.activateSelectedPackagesAndReceipt(schoolId,'both');
+};
+
 // OPEN OFFICIAL RASM RECEIPT
 // RASM 360 ERP
 // LEARNER-BASED SUBSCRIPTION RECEIPT
@@ -4330,7 +3606,7 @@ function listenForActivationRequests() {
     const data = snap.val() || {};
 
     const requests = Object.values(data)
-      .filter(n => n.type === "SUBSCRIPTION_REQUEST");
+      .filter(n => n.type === "SUBSCRIPTION_REQUEST" || n.type === "SCHOOL_MANAGEMENT_SUBSCRIPTION_REQUEST");
 
     console.log("📥 Activation Requests:", requests);
 
@@ -4383,6 +3659,107 @@ function renderActivationRequests(requests) {
   `).join("");
 
 }
+</script>
+
+
+
+<!-- =============================================================
+     RASM 360 — SCHOOL MANAGEMENT PACKAGE APPROVAL
+     Does not modify Exam Management subscription fields.
+============================================================= -->
+<script id="rasm360-school-management-admin-approval">
+(function(){
+  'use strict';
+  const money=n=>'KSh '+Number(n||0).toLocaleString();
+  window.activateSchoolManagementSubscription=async function(requestId,schoolId){
+    try{
+      const reqSnap=await db.ref('adminNotifications/'+requestId).once('value');
+      if(!reqSnap.exists()){Swal.fire('Request Not Found','This School Management request could not be found.','error');return;}
+      const req=reqSnap.val()||{};
+      if(req.type!=='SCHOOL_MANAGEMENT_SUBSCRIPTION_REQUEST') {Swal.fire('Wrong Package','This request is not a School Management package request.','error');return;}
+      schoolId=schoolId||req.schoolId;
+      const schoolSnap=await db.ref('schools/'+schoolId).once('value');
+      if(!schoolSnap.exists()){Swal.fire('School Not Found','The school record does not exist.','error');return;}
+      const school=schoolSnap.val()||{};
+      const studentsSnap=await db.ref('schools/'+schoolId+'/students').once('value');
+      const students=studentsSnap.val()||{};
+      const learnerCount=Object.values(students).filter(s=>s&&s.active===true&&s.deleted!==true).length;
+      const learnerRate=learnerCount>=500?25:30;
+      const termPrice=Math.round(learnerCount*learnerRate);
+      const annualPrice=Math.round(termPrice*3*.85);
+      const lifetimePrice=annualPrice*5;
+      const period=String(req.period||req.subscriptionType||'term').toLowerCase();
+      const amounts={term:termPrice,annual:annualPrice,lifetime:lifetimePrice};
+      const durations={term:90,annual:365,lifetime:null};
+      if(!Object.prototype.hasOwnProperty.call(amounts,period)){Swal.fire('Invalid Period','The request has an unsupported subscription period.','error');return;}
+      const amount=amounts[period];
+      const submittedAmount=Number(req.amount||req.calculatedAmount||0);
+      if(submittedAmount!==amount){
+        Swal.fire({icon:'warning',title:'Amount Needs Reconciliation',html:`The submitted payment amount (${money(submittedAmount)}) does not match the current verified learner-based price (${money(amount)}). Please reconcile the learner count/payment before activation.`});
+        return;
+      }
+      const confirm=await Swal.fire({
+        title:'Approve School Management Package?',
+        html:`<div style="text-align:left;line-height:1.8"><b>School:</b> ${String(school.name||schoolId)}<br><b>Registered learners:</b> ${learnerCount.toLocaleString()}<br><b>Rate:</b> KSh ${learnerRate} per learner per term<br><b>Period:</b> ${period==='term'?'One Term (90 days)':period==='annual'?'One Year (365 days)':'Lifetime'}<br><b>Calculated amount:</b> ${money(amount)}<br><b>Submitted amount:</b> ${money(req.amount||req.calculatedAmount)}<br><b>M-Pesa code:</b> ${String(req.mpesaCode||'Not supplied')}<br><b>Phone:</b> ${String(req.phone||'')}</div><p style="margin-top:12px;color:#b45309">Verify the payment in M-Pesa before approving.</p>`,
+        icon:'question',showCancelButton:true,confirmButtonText:'Verify & Activate',confirmButtonColor:'#0f766e'
+      });
+      if(!confirm.isConfirmed)return;
+      const now=Date.now();
+      const expiry=period==='lifetime'?9999999999999:now+durations[period]*24*60*60*1000;
+      const receiptNumber='RASM-SM-'+now;
+      const updates={
+        schoolManagementSubscriptionStatus:'active',
+        schoolManagementSubscriptionType:period,
+        schoolManagementSubscriptionStartsAt:now,
+        schoolManagementSubscriptionEndsAt:expiry,
+        schoolManagementSubscriptionAmountPaid:amount,
+        schoolManagementSubscriptionPaidLearnerCount:learnerCount,
+        schoolManagementSubscriptionRate:learnerRate,
+        schoolManagementSubscriptionTermPrice:termPrice,
+        schoolManagementSubscriptionAnnualPrice:annualPrice,
+        schoolManagementSubscriptionMpesaCode:String(req.mpesaCode||''),
+        schoolManagementSubscriptionReceiptNumber:receiptNumber,
+        schoolManagementSubscriptionActivatedAt:now,
+        schoolManagementSubscriptionLastUpdated:now
+      };
+      await db.ref('schools/'+schoolId).update(updates);
+      await db.ref('paymentReceipts/'+receiptNumber).set({
+        receiptNumber,schoolId,schoolName:school.name||'',schoolEmail:school.email||'',
+        package:'School Management Package',packageKey:'school_management',subscriptionType:period,
+        learnerCount,learnerRate,termPrice,annualPrice,amount,mpesaCode:String(req.mpesaCode||''),
+        generatedAt:now,paymentDate:now,subscriptionStartsAt:now,subscriptionEndsAt:expiry,
+        status:'PAID',activated:true,modules:['Teachers','Support Staff','ICT','Attendance','Library','Fees','Transport','Hostel','Inventory']
+      });
+      await db.ref('adminNotifications/'+requestId).update({status:'approved',activated:true,approvedAt:now,receiptNumber,approvedAmount:amount,approvedLearnerCount:learnerCount});
+      await db.ref('superadminNotifications/'+requestId).update({status:'approved',activated:true,approvedAt:now,receiptNumber}).catch(()=>{});
+      if(typeof logAction==='function')logAction('ACTIVATE_SCHOOL_MANAGEMENT_PACKAGE',schoolId);
+      Swal.fire({icon:'success',title:'School Management Activated',html:`<div style="text-align:left"><b>School:</b> ${String(school.name||schoolId)}<br><b>Learners:</b> ${learnerCount.toLocaleString()}<br><b>Period:</b> ${period}<br><b>Amount:</b> ${money(amount)}<br><b>Receipt:</b> ${receiptNumber}<br><br>All nine School Management modules are now active. Exam Management subscription remains unchanged.</div>`});
+    }catch(e){console.error('School Management activation failed:',e);Swal.fire('Activation Failed',e.message||'Could not activate this package.','error');}
+  };
+
+  const originalListener=window.__rasmSchoolMgmtAdminListenerWrapped;
+  if(!originalListener){
+    window.__rasmSchoolMgmtAdminListenerWrapped=true;
+    // Replace the request renderer after the existing page has initialized.
+    const originalRender=window.renderActivationRequests;
+    window.renderActivationRequests=function(requests){
+      const box=document.getElementById('activationRequestsBox');
+      if(!box){if(typeof originalRender==='function')originalRender(requests);return;}
+      const schoolRequests=(requests||[]).filter(r=>r&&r.type==='SCHOOL_MANAGEMENT_SUBSCRIPTION_REQUEST'&&r.status!=='approved'&&r.activated!==true);
+      const legacyRequests=(requests||[]).filter(r=>r&&r.type!=='SCHOOL_MANAGEMENT_SUBSCRIPTION_REQUEST');
+      if(typeof originalRender==='function')originalRender(legacyRequests);
+      if(!schoolRequests.length)return;
+      const html=schoolRequests.map(req=>{
+        const id=String(req.requestId||'');
+        const sid=String(req.schoolId||'');
+        const safe=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        return `<div style="padding:14px;margin:12px 0;border:2px solid #0f766e;border-radius:12px;background:#f0fdfa"><b>School Management Package Request</b><br><b>School:</b> ${safe(sid)}<br><b>Phone:</b> ${safe(req.phone)}<br><b>Period:</b> ${safe(req.period||req.subscriptionType)}<br><b>Learners (submitted):</b> ${safe(req.learnerCount)}<br><b>Amount (submitted):</b> ${money(req.amount||req.calculatedAmount)}<br><b>M-Pesa code:</b> ${safe(req.mpesaCode)}<br><b>Status:</b> ${safe(req.status)}<br><br><button onclick="activateSchoolManagementSubscription('${safe(id)}','${safe(sid)}')" style="padding:9px 14px;background:#0f766e;color:#fff;border:0;border-radius:8px;font-weight:800;cursor:pointer">Verify & Activate School Management</button></div>`;
+      }).join('');
+      box.insertAdjacentHTML('beforeend',html);
+    };
+    // Existing listener calls renderActivationRequests dynamically, so the wrapper above is used.
+  }
+})();
 </script>
 
 </body>
